@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="9" android:versionName="1.5.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="10" android:versionName="1.5.1">
 <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
 <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="34"/>
 <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
@@ -16,6 +16,7 @@
 <receiver android:name=".Widget$rings" android:label="@string/rings" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/rings"/></receiver>
 <receiver android:name=".Widget$bars" android:label="@string/bars" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/bars"/></receiver>
 <receiver android:name=".Widget$wide" android:label="@string/wide" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/wide"/></receiver>
+<receiver android:name=".Lock$Tick" android:exported="false"><intent-filter><action android:name="android.intent.action.ACTION_POWER_CONNECTED"/><action android:name="android.intent.action.ACTION_POWER_DISCONNECTED"/></intent-filter></receiver>
 <receiver android:name=".Lock$tiny" android:label="@string/lock" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/lock_tiny"/><meta-data android:name="samsung.appwidget.monotone.info" android:resource="@xml/lock_tiny_oneui"/></receiver>
 <receiver android:name=".Lock$small" android:label="@string/lock" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/lock_small"/><meta-data android:name="samsung.appwidget.monotone.info" android:resource="@xml/lock_small_oneui"/></receiver>
 </application></manifest>

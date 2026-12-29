@@ -415,6 +415,7 @@ public class AppTest {
   hub.links.clear();hub.links.up(MAX,false);android.graphics.Bitmap b;int n=0;
   for(float[] z:new float[][]{{300,84},{340,150},{170,180},{300,170}})for(boolean list:new boolean[]{false,true}){b=Widget.draw(app,Widget.items(hub,list,z[0],z[1]),list,z[0],z[1],3,80,false);save(b,"split"+n++);}
  }
+ void power(int level,boolean on){app.sendStickyBroadcast(new Intent(Intent.ACTION_BATTERY_CHANGED).putExtra("level",level).putExtra("scale",100).putExtra("plugged",on?1:0));}
  String lock(){StringBuilder b=new StringBuilder();for(Lock.Item i:Lock.items(hub,false))b.append(b.length()==0?"":" ").append(i.icon==R.drawable.ic_case?"К":"").append(i.v).append(i.old?"-":"").append(i.charging?"+":"");return b.toString();}
  String lockShot(boolean tiny,String name){
   FrameLayout f=new FrameLayout(app);f.setBackgroundColor(0xff26303c);View v=Lock.views(app,Lock.items(hub,tiny)).apply(app,f);f.addView(v);
@@ -426,7 +427,11 @@ public class AppTest {
  /** Экран блокировки: одно устройство, наушники с кейсом, два устройства, пусто. */
  @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void lockScreen(){
   BluetoothDevice pro=dev(MAX,"AirPods Pro"),go=dev(GO,"JBL Go 5"),sony=dev(SONY,"WH-1000XM5"),car=dev(CAR,"Автомобиль");bond(pro,go,sony,car);
-  Main m=open();idle(200);hub.links.clear();assertEquals("",lock());lockShot(true,"lock_none");
+  Main m=open();idle(200);hub.links.clear();
+  power(84,false);assertEquals("84",lock());assertTrue(lockShot(true,"lock_phone").contains("84%"));lockShot(false,"lock_phone2");
+  power(85,true);assertEquals("85+",lock());lockShot(true,"lock_phone_on");
+  // Подключено устройство без известного заряда: клетка всё равно не пустая
+  hub.links.up(CAR,false);assertEquals("85+",lock());hub.links.clear();
   hub.record(GO,95,Rules.JBL);hub.links.up(GO,false);hub.since.put(GO,System.currentTimeMillis()-1000);assertEquals("95",lock());lockShot(true,"lock_one");lockShot(false,"lock_one2");
   hub.links.clear();Aap x=new Aap();x.accept(duo(79,2,80,5,81,2));hub.parts(MAX,x);hub.record(MAX,79,Rules.AIRPODS);hub.links.up(MAX,false);hub.since.put(MAX,System.currentTimeMillis()-1000);
   assertEquals("79 К81",lock());assertFalse(lockShot(true,"lock_pro").contains("81%"));assertTrue(lockShot(true,"lock_pro").contains("79%"));lockShot(false,"lock_pro2");
@@ -439,5 +444,9 @@ public class AppTest {
   // Размещённый виджет получает данные без открытого экрана
   android.appwidget.AppWidgetManager w=android.appwidget.AppWidgetManager.getInstance(app);int id=shadowOf(w).createWidget(Lock.tiny.class,R.layout.lock_arcs);
   hub.links.clear();hub.links.up(GO,false);hub.changed();assertTrue(all(shadowOf(w).getViewFor(id)),all(shadowOf(w).getViewFor(id)).contains("95%"));
+  // Подключено устройство: будильник телефона не нужен. Отключено: виджет переходит на телефон, будильник обновляет его дальше
+  android.app.AlarmManager al=app.getSystemService(android.app.AlarmManager.class);assertEquals(0,shadowOf(al).getScheduledAlarms().size());
+  hub.links.clear();power(70,false);hub.changed();assertTrue(all(shadowOf(w).getViewFor(id)).contains("70%"));assertEquals(1,shadowOf(al).getScheduledAlarms().size());
+  power(69,false);new Lock.Tick().onReceive(app,new Intent());idle(200);assertTrue(all(shadowOf(w).getViewFor(id)).contains("69%"));assertEquals(1,shadowOf(al).getScheduledAlarms().size());
  }
 }
