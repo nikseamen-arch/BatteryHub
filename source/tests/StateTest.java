@@ -110,5 +110,10 @@ class StateTest {
   eq("Отключено, замер 12 мин назад",Show.note(Links.OFF,50,12*m,false,true,false));eq("Замер 5 мин назад, точность 10%",Show.note(Links.ON,70,5*m,true,false,false));
   eq("Низкий заряд, замер только что",Show.note(Links.ON,18,0,false,false,false));eq("Заряд пока неизвестен",Show.note(Links.ON,-1,0,false,true,false));
  }
- public static void main(String[] args){links();polls();rules();addresses();show();plans();System.out.println(n+" state checks passed");}
+ static void shares(){
+  // Места в виджете: раздельные наушники уступают новым устройствам
+  int[][][] share={{{3},{3},{3}},{{3},{3,1},{2,1}},{{3},{3,1,1},{1,1,1}},{{4},{3,1},{3,1}},{{4},{1,3,1},{1,2,1}},{{4},{3,3},{2,2}},{{1},{3},{1}},{{3},{2},{2}},{{3},{},{}},{{2},{1,1,3},{1,1,1}}};
+  for(int[][] q:share)eq(java.util.Arrays.toString(q[2]),java.util.Arrays.toString(Plan.share(q[0][0],q[1])));
+ }
+ public static void main(String[] args){links();polls();rules();addresses();show();plans();shares();System.out.println(n+" state checks passed");}
 }

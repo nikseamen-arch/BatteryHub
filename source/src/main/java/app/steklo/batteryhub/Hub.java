@@ -89,9 +89,8 @@ class Hub extends BroadcastReceiver {
  String level(String id){return Show.level(value(id),approx(id));}
  String note(String id){return Show.note(link(id),value(id),age(id),approx(id),stale(id),charging(id));}
  /** Время замера для виджета и шторки: в отличие от «N мин назад», не врёт между обновлениями. */
- String clock(String id){
-  if(value(id)<0)return "";
-  long t=measured(id);
+ String clock(String id){return value(id)<0?"":clock(measured(id));}
+ String clock(long t){
   return android.text.format.DateUtils.isToday(t)?android.text.format.DateFormat.format("HH:mm",t).toString():android.text.format.DateFormat.format("dd.MM",t).toString();
  }
  int icon(String id){

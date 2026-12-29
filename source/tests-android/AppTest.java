@@ -398,4 +398,21 @@ public class AppTest {
  }
  View byText(View v,String s){if(s.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){View t=byText(((ViewGroup)v).getChildAt(i),s);if(t!=null)return t;}return null;}
  View card(Main m,String name){View v=find(m.page,name);while(v.getParent()!=m.page)v=(View)v.getParent();return v;}
+ String brief(int slots){StringBuilder b=new StringBuilder();for(Widget.Item i:Widget.items(hub,slots))b.append(b.length()==0?"":" ").append(i.side).append(i.v).append(i.stale?"-":"").append(i.charging?"+":"");return b.toString();}
+ @Test public void widgetSplits(){
+  BluetoothDevice pro=dev(MAX,"AirPods Pro"),go=dev(GO,"JBL Go 5"),sony=dev(SONY,"WH-1000XM5"),car=dev(CAR,"Автомобиль");bond(pro,go,sony,car);shadowOf(pro).setConnected(true);
+  Main m=open();idle(200);hub.record(GO,95,Rules.JBL);hub.record(SONY,40,Rules.ANDROID);
+  Aap x=new Aap();x.accept(duo(79,2,80,5,81,2));hub.parts(MAX,x);hub.since.put(MAX,System.currentTimeMillis()-1000);hub.record(MAX,79,Rules.AIRPODS);
+  assertEquals("Л79 П80+ 81",brief(3));assertEquals("79",brief(1));assertEquals("Л79 П80+",brief(2));assertTrue(brief(4),brief(4).startsWith("Л79 П80+ 81 "));
+  // Подключилась колонка: кейс уступает место
+  hub.links.up(GO,false);hub.since.put(GO,System.currentTimeMillis()-1000);assertEquals("Л79 П80+ 95",brief(3));assertEquals("Л79 П80+ 81 95",brief(4));assertEquals("79 95",brief(2));
+  // Устройство без заряда место не отбирает
+  hub.links.up(CAR,false);assertEquals("Л79 П80+ 95",brief(3));
+  hub.links.up(SONY,false);hub.since.put(SONY,System.currentTimeMillis()-1000);assertEquals("79 95 40",brief(3));assertEquals("Л79 П80+ 95 40",brief(4));
+  // Отключились: одно серое число после подключённых
+  hub.links.clear();hub.links.up(GO,false);assertTrue(brief(3),brief(3).startsWith("95 ")&&brief(3).contains("79-")&&!brief(3).contains("Л"));
+  // Рисунки
+  hub.links.clear();hub.links.up(MAX,false);android.graphics.Bitmap b;int n=0;
+  for(float[] z:new float[][]{{300,84},{340,150},{170,180},{300,170}})for(boolean list:new boolean[]{false,true}){b=Widget.draw(app,Widget.items(hub,list,z[0],z[1]),list,z[0],z[1],3,80,false);save(b,"split"+n++);}
+ }
 }

@@ -24,6 +24,8 @@ public class Widget extends AppWidgetProvider {
  /** Одна строка виджета. */
  static final class Item{
   final int v,icon;final String level,name,time;final boolean stale,charging;
+  /** «Л» или «П» у раздельных наушников. */
+  String side="";
   Item(int v,String level,String name,String time,int icon,boolean stale,boolean charging){this.v=v;this.level=level;this.name=name;this.time=time;this.icon=icon;this.stale=stale;this.charging=charging;}
  }
 
@@ -55,25 +57,39 @@ public class Widget extends AppWidgetProvider {
   return l;
  }
 
- /** До четырёх устройств: подключённые, телефон (если включён), затем недавние. */
- static List<Item> items(Hub hub){
-  List<String> l=hub.present();
-  if(hub.visible(Hub.PHONE)&&hub.value(Hub.PHONE)>=0)l.add(Hub.PHONE);
-  l.addAll(hub.past());
-  List<Item> out=new ArrayList<>();
-  for(String id:l.subList(0,Math.min(4,l.size())))out.add(new Item(hub.value(id),hub.level(id),hub.name(id),hub.clock(id),hub.icon(id),hub.stale(id),hub.charging(id)));
-  return out;
+ /**
+  * Что показать на стольких местах: подключённые с известным зарядом, телефон (если включён), затем остальные и недавние.
+  * Если место остаётся, подключённые AirPods делятся на левый, правый и кейс.
+  */
+ static List<Item> items(Hub hub,int slots){
+  List<String> main=new ArrayList<>(),rest=new ArrayList<>();
+  for(String id:hub.present())(hub.value(id)>=0?main:rest).add(id);
+  if(hub.visible(Hub.PHONE)&&hub.value(Hub.PHONE)>=0)main.add(Hub.PHONE);
+  int[] can=new int[main.size()];
+  for(int i=0;i<can.length;i++){long[][] a=hub.parts(main.get(i));can[i]=a==null||a[0][0]<0||a[1][0]<0?1:a[2][0]<0?2:3;}
+  int[] got=Plan.share(slots,can);List<Item> out=new ArrayList<>();
+  for(int i=0;i<can.length;i++){
+   String id=main.get(i);if(got[i]==1){out.add(whole(hub,id));continue;}
+   long[][] a=hub.parts(id);
+   for(int k=0;k<got[i];k++){
+    boolean old=hub.old(id,a[k]);
+    Item part=new Item((int)a[k][0],a[k][0]+"%",Hub.PARTS[k],hub.clock(a[k][2]),PART_ICONS[k],old,a[k][1]==1&&!old);
+    part.side=k==0?"Л":k==1?"П":"";out.add(part);
+   }
+  }
+  rest.addAll(hub.past());for(String id:rest)out.add(whole(hub,id));
+  return out.subList(0,Math.min(slots,out.size()));
  }
+ private static final int[] PART_ICONS={R.drawable.ic_bud_left,R.drawable.ic_bud_right,R.drawable.ic_case};
+ private static Item whole(Hub hub,String id){return new Item(hub.value(id),hub.level(id),hub.name(id),hub.clock(id),hub.icon(id),hub.stale(id),hub.charging(id));}
+ static List<Item> items(Hub hub,boolean list,float w,float h){return items(hub,Plan.slots(list,w,h));}
  static void refresh(Context c){
   Map<Integer,Integer> all=placed(c);
   if(all.isEmpty())return;
   AppWidgetManager m=AppWidgetManager.getInstance(c);
-  Hub hub=Hub.get(c);List<Item> items=items(hub);boolean black=hub.p.getInt("theme",0)!=0;
-  StringBuilder state=new StringBuilder(),spoken=new StringBuilder("Battery Hub");
-  for(Item i:items){
-   state.append(i.level).append(i.name).append(i.time).append(i.icon).append(i.stale).append(i.charging).append('|');
-   spoken.append(". ").append(i.name).append(' ').append(i.level).append(i.charging?", заряжается":"").append(i.stale?", старый замер":"");
-  }
+  Hub hub=Hub.get(c);boolean black=hub.p.getInt("theme",0)!=0;StringBuilder state=new StringBuilder();
+  // Состав зависит от числа мест, поэтому в признак изменений входят все варианты
+  for(int n=1;n<=4;n++)for(Item i:items(hub,n))state.append(i.side).append(i.level).append(i.name).append(i.time).append(i.icon).append(i.stale).append(i.charging).append('|');
   all.forEach((id,kind)->{
    boolean list=list(hub,id,kind);int alpha=alpha(hub,id);List<SizeF> sizes=sizes(m,id,kind);
    String key=state+""+list+alpha+black+sizes;
@@ -85,6 +101,8 @@ public class Widget extends AppWidgetProvider {
    for(SizeF s:sizes){
     if(views.size()==16)break;
     RemoteViews rv=new RemoteViews(c.getPackageName(),R.layout.widget);
+    List<Item> items=items(hub,list,s.getWidth(),s.getHeight());StringBuilder spoken=new StringBuilder("Battery Hub");
+    for(Item i:items)spoken.append(". ").append(i.name).append(' ').append(i.level).append(i.charging?", заряжается":"").append(i.stale?", старый замер":"");
     rv.setImageViewBitmap(R.id.image,draw(c,items,list,s.getWidth(),s.getHeight(),scale,alpha,black));
     rv.setContentDescription(R.id.image,spoken);
     rv.setOnClickPendingIntent(R.id.image,PendingIntent.getActivity(c,0,new Intent(c,Main.class),PendingIntent.FLAG_IMMUTABLE));
@@ -128,6 +146,8 @@ public class Widget extends AppWidgetProvider {
    Drawable d=c.getDrawable(res).mutate();d.setTint(color);d.setBounds(0,0,96,96);
    canvas.save();canvas.translate(x-size/2,y-size/2);canvas.scale(size/96,size/96);d.draw(canvas);canvas.restore();
   }
+  /** Без подписей имён левый и правый различаются буквой. */
+  String label(Item it,Plan plan){return plan.names||it.side.isEmpty()?it.level:it.side+" "+it.level;}
   void bolt(float x,float y,float size,int color){
    canvas.save();canvas.translate(x-size/2,y-size/2);canvas.scale(size/24,size/24);
    p.setStyle(Paint.Style.FILL);p.setColor(color);canvas.drawPath(BOLT,p);canvas.restore();
@@ -143,9 +163,9 @@ public class Widget extends AppWidgetProvider {
     canvas.drawArc(x-r,cy-r,x+r,cy+r,150,240,false,p);
     if(it.v>0){p.setColor(it.stale?0xffa3adb8:Rules.color(it.v));canvas.drawArc(x-r,cy-r,x+r,cy+r,150,2.4f*it.v,false,p);}
     icon(it.icon,x,y+g*.42f,g*.36f,ink);
-    float size=Math.min(20,Math.max(9,g*.21f)),shift=it.charging?size*.4f:0,base=y+g*.93f;
-    text(it.level,x+shift,base,size,ink,true,Paint.Align.CENTER,cell);
-    if(it.charging)bolt(x+shift-width(it.level,size)/2-size*.45f,base-size*.36f,size*.95f,ink);
+    float size=Math.min(20,Math.max(9,g*.21f)),shift=it.charging?size*.4f:0,base=y+g*.93f;String level=label(it,plan);
+    text(level,x+shift,base,size,ink,true,Paint.Align.CENTER,cell);
+    if(it.charging)bolt(x+shift-width(level,size)/2-size*.45f,base-size*.36f,size*.95f,ink);
     if(plan.names){
      text(it.name,x,base+18,13,WHITE,true,Paint.Align.CENTER,cell-4);
      text(it.time,x,base+34,12,PALE,false,Paint.Align.CENTER,cell-4);
@@ -164,8 +184,9 @@ public class Widget extends AppWidgetProvider {
     }
     icon(it.icon,left+21,mid,Math.min(22,bar*.7f),WHITE);
     float edge=right-12;
-    text(it.level,edge,mid+size*.36f,size,WHITE,true,Paint.Align.RIGHT,w);
-    edge-=width(it.level,size);
+    String level=label(it,plan);
+    text(level,edge,mid+size*.36f,size,WHITE,true,Paint.Align.RIGHT,w);
+    edge-=width(level,size);
     if(it.charging){bolt(edge-size*.5f,mid,size,WHITE);edge-=size;}
     edge=Math.min(edge,right-12-38)-8;
     if(plan.times){text(it.time,edge,mid+4.3f,12,0xffe3e9ef,false,Paint.Align.RIGHT,60);edge-=40;}

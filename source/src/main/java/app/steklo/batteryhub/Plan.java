@@ -7,6 +7,19 @@ final class Plan {
  /** Диаметр дуги или высота строки и промежуток, dp. */
  final float size,gap;
 
+ /** Сколько мест помещается в виджет. */
+ static int slots(boolean list,float w,float h){return new Plan(list,w,h,4).count;}
+ /**
+  * Сколько мест отдать каждому подключённому устройству. can — на сколько частей оно делится: 1, 2 (уши) или 3 (уши и кейс).
+  * Сначала каждому по месту, лишние достаются ушам, потом кейсам.
+  */
+ static int[] share(int slots,int[] can){
+  int[] got=new int[can.length];int free=slots-can.length;
+  java.util.Arrays.fill(got,1);
+  for(int step=2;step<=3;step++)for(int i=0;i<can.length&&free>0;i++)if(can[i]>=step&&got[i]==step-1){got[i]=step;free--;}
+  return got;
+ }
+
  Plan(boolean list,float w,float h,int available){
   this.list=list;
   int n=Math.max(1,available);

@@ -70,7 +70,7 @@ public class Setup extends Activity {
  }
  private void show(boolean save){
   tone(arcs,!list);tone(rows,list);percent.setText((100-alpha)+"%");
-  preview.setImageBitmap(Widget.draw(this,Widget.items(hub),list,size.getWidth(),size.getHeight(),getResources().getDisplayMetrics().density,alpha,hub.p.getInt("theme",0)!=0));
+  preview.setImageBitmap(Widget.draw(this,Widget.items(hub,list,size.getWidth(),size.getHeight()),list,size.getWidth(),size.getHeight(),getResources().getDisplayMetrics().density,alpha,hub.p.getInt("theme",0)!=0));
   if(save)save();
  }
  private void save(){hub.p.edit().putInt("walpha"+id,alpha).putBoolean("wlist"+id,list).apply();Widget.refresh(this);}
