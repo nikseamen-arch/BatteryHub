@@ -1,9 +1,10 @@
 # Battery Hub
 
-Небольшое автономное Android-приложение: заряд Bluetooth-аксессуаров в одном месте, с уведомлениями 20/10/5 %, тремя виджетами и управлением JBL Go 5 (подсветка, эквалайзер, Playtime Boost) и AirPods Max/Pro (режимы шума, Android 17). Без интернета, рекламы и сторонних библиотек.
+Небольшое автономное Android-приложение: заряд Bluetooth-аксессуаров в одном месте, с уведомлениями 20/10/5 %, виджетами для домашнего экрана и для строки под часами на экране блокировки One UI и управлением JBL Go 5 (подсветка, эквалайзер, Playtime Boost) и AirPods Max/Pro (режимы шума, Android 17). Без интернета, рекламы и сторонних библиотек.
 
 - Android 14+, Java 17, пакет `app.steklo.batteryhub`
-- Текущая версия: 1.4.0 (versionCode 8)
+- Текущая версия: 1.5.0 (versionCode 9)
+- APK: [Releases](https://github.com/nikseamen-arch/BatteryHub/releases)
 - Источники заряда: события Android, стандартный BLE Battery Service (180F/2A19), JBL Go 5, AirPods Max (Android 17: точный процент; раньше: шаг 10 %)
 
 Поддержка моделей экспериментальная. JBL Go 5 (заряд, зарядка, управление) проверена на одной колонке, AirPods Max проверены на Samsung Fold с Android 17.

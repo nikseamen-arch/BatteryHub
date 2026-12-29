@@ -7,7 +7,7 @@ import static android.bluetooth.BluetoothDevice.*;
 
 /** Состояние процесса: устройства, связь, замеры, очередь запросов. Работает в главном потоке. */
 class Hub extends BroadcastReceiver {
- static final String VERSION="1.4.0";
+ static final String VERSION="1.5.0";
  static final String LEVEL="android.bluetooth.device.action.BATTERY_LEVEL_CHANGED";
  static final String PHONE="phone";
  static Hub instance;
