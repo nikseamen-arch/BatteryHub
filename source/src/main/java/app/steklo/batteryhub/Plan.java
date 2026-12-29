@@ -20,6 +20,17 @@ final class Plan {
   return got;
  }
 
+ /**
+  * Что показать на экране блокировки: не больше двух мест, каждое {номер устройства, часть}; часть 0 — устройство целиком, 1 — кейс.
+  * known — известен ли заряд, cases — есть ли кейс с известным зарядом. Второе устройство важнее кейса.
+  */
+ static int[][] lock(boolean[] known,boolean[] cases){
+  java.util.List<int[]> l=new java.util.ArrayList<>();
+  for(int i=0;i<known.length&&l.size()<2;i++)if(known[i])l.add(new int[]{i,0});
+  if(l.size()==1&&cases[l.get(0)[0]])l.add(new int[]{l.get(0)[0],1});
+  return l.toArray(new int[0][]);
+ }
+
  Plan(boolean list,float w,float h,int available){
   this.list=list;
   int n=Math.max(1,available);

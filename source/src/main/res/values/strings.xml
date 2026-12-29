@@ -2,5 +2,7 @@
 <string name="rings">Заряд: дуги</string>
 <string name="bars">Заряд: список</string>
 <string name="wide">Заряд: панель</string>
+<string name="lock">Заряд устройств</string>
+<string name="lock_about">Подключённые устройства, не больше двух.</string>
 <string name="about">До четырёх устройств. Размер, вид и прозрачность можно менять.</string>
 </resources>

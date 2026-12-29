@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+<item android:drawable="@drawable/lock_arc_1"/>
+<item android:drawable="@drawable/ic_headphones" android:width="20dp" android:height="20dp" android:gravity="center"/>
+</layer-list>

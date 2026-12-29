@@ -113,6 +113,14 @@ class StateTest {
  static void shares(){
   // Места в виджете: раздельные наушники уступают новым устройствам
   int[][][] share={{{3},{3},{3}},{{3},{3,1},{2,1}},{{3},{3,1,1},{1,1,1}},{{4},{3,1},{3,1}},{{4},{1,3,1},{1,2,1}},{{4},{3,3},{2,2}},{{1},{3},{1}},{{3},{2},{2}},{{3},{},{}},{{2},{1,1,3},{1,1,1}}};
+  // Экран блокировки: одно устройство, наушники с кейсом, два устройства, неизвестный заряд, больше двух
+  eq("[]",java.util.Arrays.deepToString(Plan.lock(new boolean[0],new boolean[0])));
+  eq("[]",java.util.Arrays.deepToString(Plan.lock(new boolean[]{false},new boolean[]{true})));
+  eq("[[0, 0]]",java.util.Arrays.deepToString(Plan.lock(new boolean[]{true},new boolean[]{false})));
+  eq("[[0, 0], [0, 1]]",java.util.Arrays.deepToString(Plan.lock(new boolean[]{true},new boolean[]{true})));
+  eq("[[0, 0], [1, 0]]",java.util.Arrays.deepToString(Plan.lock(new boolean[]{true,true},new boolean[]{true,false})));
+  eq("[[1, 0], [1, 1]]",java.util.Arrays.deepToString(Plan.lock(new boolean[]{false,true},new boolean[]{false,true})));
+  eq("[[0, 0], [2, 0]]",java.util.Arrays.deepToString(Plan.lock(new boolean[]{true,false,true,true},new boolean[4])));
   for(int[][] q:share)eq(java.util.Arrays.toString(q[2]),java.util.Arrays.toString(Plan.share(q[0][0],q[1])));
  }
  public static void main(String[] args){links();polls();rules();addresses();show();plans();shares();System.out.println(n+" state checks passed");}

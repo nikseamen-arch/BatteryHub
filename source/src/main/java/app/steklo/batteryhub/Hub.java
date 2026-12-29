@@ -170,6 +170,7 @@ class Hub extends BroadcastReceiver {
  void changed(){
   if(ui!=null)ui.run();
   try{Widget.refresh(c);}catch(RuntimeException e){log("widget "+e.getClass().getSimpleName());}
+  try{Lock.refresh(c);}catch(RuntimeException e){log("lock "+e.getClass().getSimpleName());}
   if(Monitor.self!=null)Monitor.self.update();
  }
  void log(String msg){

@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/lock" android:layout_width="match_parent" android:layout_height="match_parent" android:paddingVertical="4dp" android:gravity="center" android:orientation="horizontal">
+<LinearLayout android:id="@+id/cell_1" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginHorizontal="7dp" android:gravity="center" android:orientation="vertical">
+<ImageView android:id="@+id/arc_1" android:layout_width="44dp" android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitCenter" android:importantForAccessibility="no"/>
+<TextView android:id="@+id/text_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:textColor="#FFFFFFFF" android:textSize="13dp" android:textStyle="bold"/>
+</LinearLayout>
+<LinearLayout android:id="@+id/cell_2" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginHorizontal="7dp" android:gravity="center" android:orientation="vertical">
+<ImageView android:id="@+id/arc_2" android:layout_width="44dp" android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitCenter" android:importantForAccessibility="no"/>
+<TextView android:id="@+id/text_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="sec" android:includeFontPadding="false" android:maxLines="1" android:textColor="#FFFFFFFF" android:textSize="13dp" android:textStyle="bold"/>
+</LinearLayout>
+</LinearLayout>

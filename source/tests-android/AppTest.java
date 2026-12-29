@@ -415,4 +415,29 @@ public class AppTest {
   hub.links.clear();hub.links.up(MAX,false);android.graphics.Bitmap b;int n=0;
   for(float[] z:new float[][]{{300,84},{340,150},{170,180},{300,170}})for(boolean list:new boolean[]{false,true}){b=Widget.draw(app,Widget.items(hub,list,z[0],z[1]),list,z[0],z[1],3,80,false);save(b,"split"+n++);}
  }
+ String lock(){StringBuilder b=new StringBuilder();for(Lock.Item i:Lock.items(hub))b.append(b.length()==0?"":" ").append(i.icon==R.drawable.ic_case?"К":"").append(i.v).append(i.old?"-":"").append(i.charging?"+":"");return b.toString();}
+ String lockShot(boolean tiny,String name){
+  FrameLayout f=new FrameLayout(app);f.setBackgroundColor(0xff26303c);View v=Lock.views(app,Lock.items(hub),tiny).apply(app,f);f.addView(v);
+  float d=app.getResources().getDisplayMetrics().density;int w=(int)((tiny?72:152)*d),h=(int)(72*d);
+  f.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));f.layout(0,0,w,h);
+  Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);f.draw(new Canvas(b));save(b,name);
+  assertNotNull(v.findViewById(R.id.lock).getContentDescription());return all(f);
+ }
+ /** Экран блокировки: одно устройство, наушники с кейсом, два устройства, пусто. */
+ @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void lockScreen(){
+  BluetoothDevice pro=dev(MAX,"AirPods Pro"),go=dev(GO,"JBL Go 5"),sony=dev(SONY,"WH-1000XM5"),car=dev(CAR,"Автомобиль");bond(pro,go,sony,car);
+  Main m=open();idle(200);hub.links.clear();assertEquals("",lock());lockShot(true,"lock_none");
+  hub.record(GO,95,Rules.JBL);hub.links.up(GO,false);hub.since.put(GO,System.currentTimeMillis()-1000);assertEquals("95",lock());lockShot(true,"lock_one");lockShot(false,"lock_one2");
+  hub.links.clear();Aap x=new Aap();x.accept(duo(79,2,80,5,81,2));hub.parts(MAX,x);hub.record(MAX,79,Rules.AIRPODS);hub.links.up(MAX,false);hub.since.put(MAX,System.currentTimeMillis()-1000);
+  assertEquals("79 К81",lock());assertTrue(lockShot(true,"lock_pro").contains("81%"));lockShot(false,"lock_pro2");
+  // Второе устройство важнее кейса, устройство без заряда места не занимает, третье не помещается
+  hub.links.up(CAR,false);assertEquals("79 К81",lock());
+  hub.links.up(GO,false);hub.since.put(GO,System.currentTimeMillis()-1000);assertEquals("79 95",lock());lockShot(true,"lock_two");lockShot(false,"lock_two2");
+  hub.record(SONY,40,Rules.ANDROID);hub.links.up(SONY,false);assertEquals("79 95",lock());
+  // Телефон на экран блокировки не попадает
+  hub.p.edit().putBoolean("showPhone",true).commit();hub.phone();assertEquals("79 95",lock());
+  // Размещённый виджет получает данные без открытого экрана
+  android.appwidget.AppWidgetManager w=android.appwidget.AppWidgetManager.getInstance(app);int id=shadowOf(w).createWidget(Lock.tiny.class,R.layout.lock_arcs);
+  hub.links.clear();hub.links.up(GO,false);hub.changed();assertTrue(all(shadowOf(w).getViewFor(id)),all(shadowOf(w).getViewFor(id)).contains("95%"));
+ }
 }
