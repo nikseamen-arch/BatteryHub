@@ -7,7 +7,7 @@ final class P4 {
  static final int LIGHT=0x0d00, EFFECT=0x0d40, BOOST=0x2006, STYLE=0x0e01, FILTERS=0x0e7e;
  /** Чтение поля, только из списка известных. */
  static byte[] get(int field){
-  if(field!=LIGHT&&field!=EFFECT&&field!=BOOST&&field!=STYLE)throw new IllegalArgumentException();
+  if(field!=LIGHT&&field!=EFFECT&&field!=BOOST&&field!=STYLE&&field!=FILTERS)throw new IllegalArgumentException();
   return new byte[]{0,(byte)221,1,0,1,0,2,0,(byte)field,(byte)(field>>8)};
  }
  /** Значения, которые колонка сама сообщала при работе приложения JBL. Другие не отправляем. */

@@ -100,22 +100,19 @@ public class Remote extends Screen {
   if(m==1)body.setText("Проверьте, что Go 5 включена и лежит рядом с телефоном. Если открыто приложение JBL, закройте его.");
   int on=value(s,P4.LIGHT),fx=value(s,P4.EFFECT),extra=value(s,P4.BOOST);
   filling=true;light.setChecked(on>0);boost.setChecked(extra==1);filling=false;
-  light.setEnabled(ready&&on>=0);boost.setEnabled(ready&&extra>=0);
-  for(int k=0;k<4;k++){paint(effects[k],on>0&&fx==CODES[k]);effects[k].setEnabled(ready&&on>0);effects[k].setAlpha(on==0?.45f:1);}
+  boolean usable=ready&&!s.recording;light.setEnabled(usable&&on>=0);boost.setEnabled(usable&&extra>=0);
+  for(int k=0;k<4;k++){paint(effects[k],on>0&&fx==CODES[k]);effects[k].setEnabled(usable&&on>0);effects[k].setAlpha(on==0?.45f:1);}
   int style=value(s,P4.STYLE),have=0;
   for(int k=0;k<4;k++){boolean ok=s.canStyle(P4.STYLES[k]);if(Speaker.saved(hub,P4.STYLES[k])!=null)have++;paint(styles[k],style==P4.STYLES[k]);styles[k].setEnabled(ready&&ok&&!s.recording);styles[k].setAlpha(ok||style==P4.STYLES[k]?1:.45f);}
   eq.setVisibility(have==4&&!s.recording?View.GONE:View.VISIBLE);
-  eq.setText(s.recording?"Записано "+s.styles.size()+" из 4. Откройте приложение JBL и нажмите Vocal, Energetic, Chill, Signature с паузой 10 секунд. Счётчик виден и в шторке.":"Приложению нужно один раз запомнить стили вашей колонки. Записано "+have+" из 4.");
-  record.setText(s.recording?"Закончить запись":have==4?"Записать стили заново":"Записать стили");record.setEnabled(ready);
-  undo.setEnabled(ready&&s.changed());undo.setAlpha(undo.isEnabled()?1:.5f);
+  eq.setText(s.recording?ready?"Записано "+s.styles.size()+" из 4. Вернитесь в приложение JBL и нажмите Vocal, Energetic, Chill, Signature с паузой 10 секунд. Счётчик виден и в шторке.":"Подождите несколько секунд…":"Приложению нужно один раз запомнить стили вашей колонки. Записано "+have+" из 4. Сначала откройте страницу Go 5 в приложении JBL, вернитесь сюда и нажмите «Записать стили».");
+  record.setText(s.recording?"Закончить запись":have==4?"Записать стили заново":"Записать стили");record.setEnabled(ready||s.recording);
+  undo.setEnabled(usable&&s.changed());undo.setAlpha(undo.isEnabled()?1:.5f);
  }
  private void record(){
   Speaker s=hub.speaker;if(s==null)return;
-  if(s.recording){s.recording=false;hub.log("RECORD stop "+s.styles.size());}
-  else{
-   if(Monitor.self==null)try{startForegroundService(new android.content.Intent(this,Monitor.class));}catch(IllegalStateException|SecurityException e){hub.log("FGS "+e.getClass().getSimpleName());}
-   s.styles.clear();s.recording=true;hub.log("RECORD start");
-  }
+  if(!s.recording&&Monitor.self==null)try{startForegroundService(new android.content.Intent(this,Monitor.class));}catch(IllegalStateException|SecurityException e){hub.log("FGS "+e.getClass().getSimpleName());}
+  s.record(!s.recording);
   drawn="";hub.changed();
  }
  private interface Change{void to(boolean on);}

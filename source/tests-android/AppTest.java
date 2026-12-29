@@ -208,6 +208,7 @@ public class AppTest {
   Speaker s=hub.speaker;int cmd=P4.word(w,2),f=P4.word(w,8);
   if(cmd==1){
    if(f==4)s.onCharacteristicChanged(sg,rx(),MODEL);else if(f==13)s.onCharacteristicChanged(sg,rx(),level(100));
+   else if(f==P4.FILTERS){byte[] y=Arrays.copyOf(b(0,221,1,0,1,0,147,0,0,0,0x7e,14,141,0),155);System.arraycopy(eqOf(box.get(0x0e01)),0,y,14,141);s.onCharacteristicChanged(sg,rx(),y);}
    else if(box.containsKey(f))s.onCharacteristicChanged(sg,rx(),frame(1,f,box.get(f)));
   }else if(f==P4.FILTERS){sets++;assertEquals(153,w.length);byte[] x=Arrays.copyOfRange(w,12,153);assertTrue(Arrays.equals(eqOf(x[0]&255),x));s.onCharacteristicChanged(sg,rx(),b(0,221,2,0,1,0,2,0,0,0));if(!stubborn){box.put(0x0e01,x[0]&255);note(x[0]&255);}
   }else{sets++;int v=w[12]&255;assertTrue(P4.allowed(f,v));s.onCharacteristicChanged(sg,rx(),b(0,221,2,0,1,0,2,0,0,0));if(!stubborn){box.put(f,v);s.onCharacteristicChanged(sg,rx(),frame(3,f,v));}}
@@ -243,11 +244,16 @@ public class AppTest {
   ServiceController<Monitor> m=Robolectric.buildService(Monitor.class).create().startCommand(0,1);hub=m.get().hub;
   BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);ActivityController<Remote> c;Remote r=control("11:00:00:00:00:01");Speaker s=hub.speaker;
   s.style(0x82);live(500);assertEquals("без записи не отправляем",0,sets);shot(r,"eq0");
+  // Канал приложения JBL открыт: подключаемся к нему и получаем уведомления
+  BluetoothDevice jbl=a.getRemoteDevice("11:00:00:00:00:01");shadowOf(app.getSystemService(BluetoothManager.class)).addDevice(BluetoothProfile.GATT,BluetoothProfile.STATE_CONNECTED,jbl);
   press(r.page,"Записать стили");assertTrue(s.recording);r.onStop();assertNotNull("экран закрыт, запись идёт",hub.speaker);
-  for(int k:new int[]{0x02,0x82,0x85,0x80}){box.put(0x0e01,k);note(k);live(300);}
+  for(int i=0;i<80;i++){idle(100);feed();answer();}assertEquals(Speaker.READY,s.state);assertTrue(hub.p.getString("report",""),hub.p.getString("report","").contains("shared=true"));
+  for(int k:new int[]{0x02,0x82}){box.put(0x0e01,k);note(k);live(2000);}
+  // Уведомления нет: стиль замечен чтением, данные получены запросом
+  for(int k:new int[]{0x85,0x80}){box.put(0x0e01,k);live(7000);}
   assertEquals(4,s.styles.size());for(int k:P4.STYLES)assertTrue(Arrays.equals(eqOf(k),Speaker.saved(hub,k)));
   String n=shadowOf(shadowOf(app.getSystemService(NotificationManager.class)).getNotification(1)).getContentText().toString();assertTrue(n,n.contains("4 из 4"));
-  r.onStart();r.render();press(r.page,"Закончить запись");shot(r,"eq1");press(r.page,"Vocal");live(2500);assertEquals(2,(int)box.get(0x0e01));assertEquals(1,sets);assertEquals("Колонка приняла",s.note);assertTrue(s.changed());
+  r.onStart();r.render();press(r.page,"Закончить запись");for(int i=0;i<80;i++){idle(100);feed();answer();}assertEquals(Speaker.READY,s.state);shot(r,"eq1");press(r.page,"Vocal");live(2500);assertEquals(2,(int)box.get(0x0e01));assertEquals(1,sets);assertEquals("Колонка приняла",s.note);assertTrue(s.changed());
   press(r.page,"Вернуть как было");live(3000);assertEquals(0x80,(int)box.get(0x0e01));assertFalse(s.changed());m.destroy();
  }
  @Test @Config(shadows=AppTest.Gatt.class) public void controlOnlyConfirmed(){

@@ -25,9 +25,45 @@ final class Speaker extends BluetoothGattCallback {
 
  Speaker(Hub hub,String id){this.hub=hub;this.id=id;}
  private void later(Runnable r,long ms){hub.h.postAtTime(r,token,SystemClock.uptimeMillis()+ms);}
- private void show(int s,String text){state=s;note=text;hub.changed();}
+ private void show(int s,String text){if(state==s&&text.equals(note))return;state=s;note=text;hub.changed();}
  boolean busy(){return state==SEARCH||state==SENDING;}
 
+ /** Каналы, уже открытые другими приложениями. Об эквалайзере колонка сообщает только в канал того, кто его меняет. */
+ private final Deque<BluetoothDevice> shared=new ArrayDeque<>();
+ private boolean attached,noFilters;
+ private int asked=-1;
+ void record(boolean on){
+  if(on==recording)return;
+  recording=on;hub.log("RECORD "+(on?"start":"stop "+styles.size()));
+  if(!on){drop();attached=false;now=null;ops.clear();connect(true);hub.changed();return;}
+  styles.clear();asked=-1;noFilters=false;shared.clear();drop();now=null;ops.clear();
+  show(SEARCH,"Подключаюсь к каналу приложения JBL…");
+  // Даём закрыться своему каналу, чтобы не принять его за чужой
+  later(()->{
+   try{for(BluetoothDevice d:hub.c.getSystemService(BluetoothManager.class).getConnectedDevices(BluetoothProfile.GATT))shared.add(d);}catch(Exception e){hub.log("channels "+e.getClass().getSimpleName());}
+   hub.log("RECORD open channels="+shared.size());attach();
+  },1500);
+ }
+ private void attach(){
+  drop();known=false;identity=new P4();BluetoothDevice d=shared.poll();attached=d!=null;
+  if(d==null){hub.log("RECORD own channel");connect(true);return;}
+  target=d.getAddress();
+  try{
+   hub.owns(target,true);gatt=d.connectGatt(hub.c,false,this,BluetoothDevice.TRANSPORT_LE);
+   if(gatt==null)attach();else later(()->{if(!known)attach();},6000);
+  }catch(Exception e){hub.log("attach "+e.getClass().getSimpleName());attach();}
+ }
+ /** Во время записи следим за стилем и просим его данные чтением, если колонка не прислала их сама. */
+ private void watch(){
+  if(!recording||closed||gatt==null)return;
+  if(now==null&&ops.isEmpty()&&state==READY){
+   Integer style=values.get(P4.STYLE);
+   if(style!=null&&!noFilters&&!styles.contains(style)&&asked!=style){asked=style;ops.add(new Op(P4.FILTERS,-1,false));}
+   else ops.add(new Op(P4.STYLE,-1,false));
+   step();
+  }
+  later(this::watch,1500);
+ }
  void open(){
   hub.speaker=this;
   if(hub.active!=null)hub.active.cancel();
@@ -39,7 +75,7 @@ final class Speaker extends BluetoothGattCallback {
   if(!hub.enabled()){show(FAILED,"Bluetooth выключен");return;}
   if(!hub.canScan()){show(FAILED,"Нет доступа к поиску устройств рядом");return;}
   if(!hub.devices.containsKey(id)||hub.link(id)==Links.OFF){show(FAILED,"Колонка отключена");return;}
-  if(!quiet)show(SEARCH,"Ищу колонку…");
+  attached=false;if(!quiet)show(SEARCH,"Ищу колонку…");
   try{
    scanner=hub.adapter().getBluetoothLeScanner();
    List<ScanFilter> f=new ArrayList<>();
@@ -86,6 +122,8 @@ final class Speaker extends BluetoothGattCallback {
  private int again;
  private void fail(String text){
   if(closed)return;
+  // Чужой канал не подошёл: пробуем следующий
+  if(recording&&attached&&!known){attach();return;}
   hub.log("CONTROL "+text+" state="+state);boolean was=known&&hub.enabled()&&hub.link(id)!=Links.OFF;
   drop();now=null;ops.clear();
   // Короткий обрыв не выкидывает с экрана: дважды подключаемся сами
@@ -139,8 +177,11 @@ final class Speaker extends BluetoothGattCallback {
      if(styles.add(style)){hub.log("EQ "+hex(x));hub.p.edit().putString("eq"+style,hex(x)).apply();}
     }
    }
+   if(fresh&&recording&&f.containsKey(P4.STYLE))hub.log(String.format("STYLE now %02x",values.get(P4.STYLE)));
    if(now!=null&&!now.set&&f.containsKey(now.field))done();
-   else if(fresh)hub.changed();
+   // Поле 0 означает, что запрошенного поля у колонки нет
+   else if(now!=null&&!now.set&&f.containsKey(0)){now.tries=9;expired(now);}
+   if(fresh)hub.changed();
   });
  }
  private static String hex(byte[] a){StringBuilder s=new StringBuilder();for(byte x:a)s.append(String.format("%02x",x));return s.toString();}
@@ -159,6 +200,7 @@ final class Speaker extends BluetoothGattCallback {
   }
   hub.record(id,level,Rules.JBL,identity.charging);
   for(int f:new int[]{P4.LIGHT,P4.EFFECT,P4.BOOST,P4.STYLE})ops.add(new Op(f,-1,false));
+  if(recording){hub.log("RECORD shared="+attached);later(this::watch,1500);}
   step();
  }
 
@@ -187,7 +229,7 @@ final class Speaker extends BluetoothGattCallback {
   if(++op.tries<2)ops.addFirst(op);
   else if(op.value>=0)refuse(op);
   // Неизвестное значение просто не показываем
-  else values.remove(op.field);
+  else{values.remove(op.field);if(op.field==P4.FILTERS){noFilters=true;hub.log("EQ read unsupported");}}
   step();
  }
  private void done(){
@@ -211,7 +253,7 @@ final class Speaker extends BluetoothGattCallback {
  boolean canStyle(int style){return mtu>=12+P4.FILTER_SIZE+3&&saved(hub,style)!=null;}
  private void queueStyle(int style){Op o=new Op(P4.STYLE,style,true);o.raw=saved(hub,style);ops.add(o);ops.add(new Op(P4.STYLE,style,false));}
  void style(int style){
-  if(state!=READY||!canStyle(style)||Integer.valueOf(style).equals(values.get(P4.STYLE)))return;
+  if(state!=READY||recording||!canStyle(style)||Integer.valueOf(style).equals(values.get(P4.STYLE)))return;
   refused=false;queueStyle(style);show(SENDING,"Отправляю…");step();
  }
  boolean changed(){for(Map.Entry<Integer,Integer> e:start.entrySet())if(!e.getValue().equals(values.get(e.getKey()))&&(e.getKey()!=P4.STYLE||canStyle(e.getValue())))return true;return false;}
