@@ -30,6 +30,12 @@ final class Plan {
   if(l.size()==1&&cases[l.get(0)[0]])l.add(new int[]{l.get(0)[0],1});
   return l.toArray(new int[0][]);
  }
+ /** Одно место: сначала наушники, иначе первое устройство с известным зарядом. -1, если показать нечего. */
+ static int single(boolean[] known,boolean[] ears){
+  int first=-1;
+  for(int i=0;i<known.length;i++)if(known[i]){if(ears[i])return i;if(first<0)first=i;}
+  return first;
+ }
 
  Plan(boolean list,float w,float h,int available){
   this.list=list;

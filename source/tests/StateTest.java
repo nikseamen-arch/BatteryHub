@@ -113,6 +113,8 @@ class StateTest {
  static void shares(){
   // Места в виджете: раздельные наушники уступают новым устройствам
   int[][][] share={{{3},{3},{3}},{{3},{3,1},{2,1}},{{3},{3,1,1},{1,1,1}},{{4},{3,1},{3,1}},{{4},{1,3,1},{1,2,1}},{{4},{3,3},{2,2}},{{1},{3},{1}},{{3},{2},{2}},{{3},{},{}},{{2},{1,1,3},{1,1,1}}};
+  eq(-1,Plan.single(new boolean[]{false},new boolean[]{true}));eq(1,Plan.single(new boolean[]{true,true},new boolean[]{false,true}));
+  eq(0,Plan.single(new boolean[]{true,false},new boolean[]{false,true}));eq(1,Plan.single(new boolean[]{false,true,true},new boolean[3]));
   // Экран блокировки: одно устройство, наушники с кейсом, два устройства, неизвестный заряд, больше двух
   eq("[]",java.util.Arrays.deepToString(Plan.lock(new boolean[0],new boolean[0])));
   eq("[]",java.util.Arrays.deepToString(Plan.lock(new boolean[]{false},new boolean[]{true})));

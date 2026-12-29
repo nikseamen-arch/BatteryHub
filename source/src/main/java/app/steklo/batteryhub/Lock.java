@@ -10,7 +10,8 @@ import java.util.*;
 
 /**
  * Виджеты для строки под часами на экране блокировки One UI: 1×1 и 2×1. Объявление — res/xml/lock_*.xml.
- * Только белый цвет: оттенок задаёт сама система. Показаны подключённые устройства с известным зарядом, не больше двух.
+ * Только белый цвет: оттенок задаёт сама система. Показаны подключённые устройства с известным зарядом:
+ * в 1×1 одно (у наушников общий заряд), в 2×1 до двух.
  */
 public class Lock extends AppWidgetProvider {
  public static class tiny extends Lock {}
@@ -28,43 +29,45 @@ public class Lock extends AppWidgetProvider {
 
  public void onUpdate(Context c,AppWidgetManager m,int[] ids){sent.clear();Hub.get(c).scan();}
 
- static List<Item> items(Hub hub){
+ static List<Item> items(Hub hub,boolean tiny){
   List<String> ids=hub.present();int n=ids.size();
-  boolean[] known=new boolean[n],cases=new boolean[n];
-  for(int i=0;i<n;i++){long[][] a=hub.parts(ids.get(i));known[i]=hub.value(ids.get(i))>=0;cases[i]=a!=null&&a[2][0]>=0;}
+  boolean[] known=new boolean[n],cases=new boolean[n],ears=new boolean[n];
+  for(int i=0;i<n;i++){long[][] a=hub.parts(ids.get(i));known[i]=hub.value(ids.get(i))>=0;cases[i]=a!=null&&a[2][0]>=0;ears[i]=hub.icon(ids.get(i))==R.drawable.ic_headphones;}
   List<Item> l=new ArrayList<>();
+  if(tiny){int i=Plan.single(known,ears);if(i>=0)l.add(whole(hub,ids.get(i)));return l;}
   for(int[] x:Plan.lock(known,cases)){
    String id=ids.get(x[0]);
-   if(x[1]==0){l.add(new Item(hub.value(id),hub.icon(id),hub.name(id),hub.stale(id),hub.charging(id)));continue;}
+   if(x[1]==0){l.add(whole(hub,id));continue;}
    long[] box=hub.parts(id)[2];boolean old=hub.old(id,box);
    l.add(new Item((int)box[0],R.drawable.ic_case,"Кейс",old,box[1]==1&&!old));
   }
   return l;
  }
 
+ private static Item whole(Hub hub,String id){return new Item(hub.value(id),hub.icon(id),hub.name(id),hub.stale(id),hub.charging(id));}
+
  static void refresh(Context c){
-  AppWidgetManager m=AppWidgetManager.getInstance(c);List<Item> items=null;
+  AppWidgetManager m=AppWidgetManager.getInstance(c);
   for(Class<?> type:new Class<?>[]{tiny.class,small.class}){
    int[] ids=m.getAppWidgetIds(new ComponentName(c,type));
    if(ids==null||ids.length==0){sent.remove(type.getName());continue;}
-   if(items==null)items=items(Hub.get(c));
+   List<Item> items=items(Hub.get(c),type==tiny.class);
    String state=Arrays.toString(ids)+items;
    if(state.equals(sent.get(type.getName())))continue;
-   m.updateAppWidget(ids,views(c,items,type==tiny.class));
+   m.updateAppWidget(ids,views(c,items));
    sent.put(type.getName(),state);
   }
  }
 
- /** В 1×1 два устройства стоят друг над другом: значок и процент. В остальных случаях — дуга с процентом под ней. */
- static RemoteViews views(Context c,List<Item> items,boolean tiny){
-  boolean rows=tiny&&items.size()>1;
-  RemoteViews rv=new RemoteViews(c.getPackageName(),rows?R.layout.lock_rows:R.layout.lock_arcs);
+ /** Дуга со значком внутри и процентом под ней. */
+ static RemoteViews views(Context c,List<Item> items){
+  RemoteViews rv=new RemoteViews(c.getPackageName(),R.layout.lock_arcs);
   StringBuilder spoken=new StringBuilder();
   for(int i=0;i<2;i++){
    if(i>=items.size()){rv.setViewVisibility(CELL[i],View.GONE);continue;}
    Item it=items.get(i);int color=it.old?OLD:WHITE;
    rv.setViewVisibility(CELL[i],View.VISIBLE);
-   rv.setImageViewBitmap(ARC[i],rows?symbol(c,it,color):arc(c,it,color));
+   rv.setImageViewBitmap(ARC[i],arc(c,it,color));
    rv.setTextViewText(TEXT[i],it.v+"%");rv.setTextColor(TEXT[i],color);
    if(spoken.length()>0)spoken.append(". ");
    spoken.append(it.name).append(' ').append(it.v).append('%').append(it.charging?", заряжается":"").append(it.old?", старый замер":"");
@@ -78,9 +81,6 @@ public class Lock extends AppWidgetProvider {
  private static void icon(Context c,Canvas canvas,int id,float x,float y,float size,int color){
   Drawable d=c.getDrawable(id).mutate();d.setTint(color);
   d.setBounds(Math.round(x-size/2),Math.round(y-size/2),Math.round(x+size/2),Math.round(y+size/2));d.draw(canvas);
- }
- private static Bitmap symbol(Context c,Item it,int color){
-  Bitmap b=canvas(c,20);icon(c,new Canvas(b),it.charging?R.drawable.ic_bolt:it.icon,b.getWidth()/2f,b.getHeight()/2f,b.getWidth(),color);return b;
  }
  /** Дуга на 270° с разрывом внизу, внутри значок. Молния заряда стоит в разрыве. */
  private static Bitmap arc(Context c,Item it,int color){
