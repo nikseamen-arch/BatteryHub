@@ -28,16 +28,16 @@ final class Probe extends BluetoothGattCallback {
 
  static int byName(String name){
   String s=name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
-  return s.contains("jblgo5")?1:s.contains("airpodsmax")?2:0;
+  return s.contains("jblgo5")?1:s.contains("airpodsmax")?2:s.contains("airpods")?3:0;
  }
  /** Модель запоминается, поэтому переименование аксессуара её не сбивает. */
  static int kind(Hub h,String id){return h.p.getInt("kind"+id,byName(h.p.getString("name"+id,"")));}
 
- Probe(Hub h,BluetoothDevice d,boolean manual){hub=h;original=d;id=d.getAddress();mode=kind(h,id);this.manual=manual;wasOn=h.links.on(id);}
+ Probe(Hub h,BluetoothDevice d,boolean manual){hub=h;original=d;id=d.getAddress();mode=kind(h,id)==3&&!Pipe.supported()?0:kind(h,id);this.manual=manual;wasOn=h.links.on(id);}
 
  private void later(Runnable r,long ms){hub.h.postAtTime(r,token,SystemClock.uptimeMillis()+ms);}
  private boolean alive(){return hub.active==this;}
- private String thing(){return mode==1?"Колонка":mode==2?"Наушники":"Устройство";}
+ private String thing(){return mode==1?"Колонка":mode>=2?"Наушники":"Устройство";}
 
  /** Прямой канал AirPods: точный процент и зарядка. Не вышло — ищем их сигнал в эфире. */
  private Pipe pipe;
@@ -47,20 +47,23 @@ final class Probe extends BluetoothGattCallback {
   pipe=new Pipe(m->hub.h.post(()->hub.log(m)),b->hub.h.post(()->{
    if(!alive()||pipe==null)return;
    boolean ok=aap.accept(b);if(ok)hub.log("AAP "+aap.detail);
+   if(!hub.links.on(id))return;
+   hub.parts(id,aap);
    if(ok){target=id;success(Rules.AIRPODS,aap.level,aap.charging);}
   }),()->hub.h.post(this::air));
   pipe.start(hub,original);later(this::air,28000);
  }
  private void air(){
   if(!alive()||pipe==null)return;
-  hub.log("AAP no battery, scanning");hub.h.removeCallbacksAndMessages(token);pipe.stop();pipe=null;start();
+  hub.log("AAP no battery"+(mode==2?", scanning":""));hub.h.removeCallbacksAndMessages(token);pipe.stop();pipe=null;start();
  }
 
  void start(){
-  hub.log("START mode="+mode+" manual="+manual+" scan="+hub.canScan()+(mode==2?" system="+hub.system(original,"getBatteryLevel"):""));
+  hub.log("START mode="+mode+" manual="+manual+" scan="+hub.canScan()+(mode>=2?" system="+hub.system(original,"getBatteryLevel"):""));
   hub.changed();
   if(mode==0||mode==1&&!hub.canScan()){connect(original);return;}
-  if(mode==2&&Pipe.supported()&&!piped&&hub.links.on(id)){airpods();return;}
+  if(mode>=2&&Pipe.supported()&&!piped&&hub.links.on(id)){airpods();return;}
+  if(mode==3){fail(piped?"Наушники не сообщили заряд. Наденьте их и повторите.":"Подключите наушники к телефону и повторите.");return;}
   if(!hub.canScan()){fail("Для AirPods Max нужен доступ к поиску устройств рядом.");return;}
   try{
    scanner=hub.adapter().getBluetoothLeScanner();
@@ -143,7 +146,7 @@ final class Probe extends BluetoothGattCallback {
  private void close(){
   hub.h.removeCallbacksAndMessages(token);stopScan();if(pipe!=null){pipe.stop();pipe=null;}
   if(current!=null){try{current.close();}catch(Exception ignored){}current=null;hub.owns(target,false);}
-  else if(!target.isEmpty()&&mode!=2)hub.owns(target,false);
+  else if(!target.isEmpty()&&mode<2)hub.owns(target,false);
  }
  private void success(String source,int v){success(source,v,false);}
  private void success(String source,int v,boolean charging){

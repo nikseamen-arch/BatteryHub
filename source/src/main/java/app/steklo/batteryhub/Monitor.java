@@ -18,7 +18,7 @@ public class Monitor extends Service {
   Notification.InboxStyle style=new Notification.InboxStyle();
   StringBuilder line=new StringBuilder();
   for(String id:ids){
-   String text=hub.name(id)+"  "+hub.level(id);
+   String text=hub.name(id)+"  "+hub.split(id);
    if(line.length()>0)line.append("   ");
    line.append(text);
    style.addLine(hub.value(id)<0?text:text+(hub.charging(id)?", заряжается":"")+(hub.stale(id)?", старый замер в ":", замер в ")+hub.clock(id));

@@ -98,7 +98,7 @@ class Hub extends BroadcastReceiver {
   if(PHONE.equals(id))return R.drawable.ic_phone;
   int kind=Probe.kind(this,id),type=p.getInt("class"+id,0);
   if(kind==1||type==0x414||type==0x41c)return R.drawable.ic_speaker;
-  if(kind==2||type==0x404||type==0x408||type==0x418)return R.drawable.ic_headphones;
+  if(kind>=2||type==0x404||type==0x408||type==0x418)return R.drawable.ic_headphones;
   if((type&0x1f00)==0x700)return R.drawable.ic_watch;
   return R.drawable.ic_device;
  }
@@ -113,6 +113,35 @@ class Hub extends BroadcastReceiver {
   }
   l.sort((a,b)->Long.compare(measured(b),measured(a)));
   return l;
+ }
+
+ // Раздельный заряд: левый, правый, кейс
+ static final String[] PARTS={"Левый","Правый","Кейс"};
+ /** Запоминает части из ответа. Часть, которой в ответе нет, сохраняет прежнее значение и время. */
+ void parts(String id,Aap a){
+  if(a.parts[0]<0&&a.parts[1]<0&&a.parts[2]<0)return;
+  long[][] old=parts(id);StringBuilder b=new StringBuilder();
+  for(int i=0;i<3;i++){
+   if(a.parts[i]>=0)b.append(a.parts[i]).append(',').append(a.plugged[i]?1:0).append(',').append(System.currentTimeMillis());
+   else b.append(old==null?"-1,0,0":old[i][0]+",0,"+old[i][2]);
+   b.append(';');
+  }
+  p.edit().putString("parts"+id,b.toString()).apply();
+ }
+ /** По каждой части: процент или -1, заряжается ли, время. null у цельных устройств. */
+ long[][] parts(String id){
+  String s=p.getString("parts"+id,"");if(s.isEmpty())return null;
+  try{long[][] r=new long[3][];String[] a=s.split(";");for(int i=0;i<3;i++){String[] x=a[i].split(",");r[i]=new long[]{Long.parseLong(x[0]),Long.parseLong(x[1]),Long.parseLong(x[2])};}return r;}
+  catch(RuntimeException e){return null;}
+ }
+ /** Часть не попала в последний замер или устарел весь замер. */
+ boolean old(String id,long[] part){return part[0]<0||stale(id)||part[2]<measured(id)-2000;}
+ /** Заряд одной строкой для шторки. */
+ String split(String id){
+  long[][] a=parts(id);if(a==null)return level(id);
+  StringBuilder b=new StringBuilder();String[] n={"Л","П","Кейс"};
+  for(int i=0;i<3;i++)if(a[i][0]>=0&&(stale(id)||!old(id,a[i])))b.append(b.length()==0?"":"  ").append(n[i]).append(' ').append(a[i][0]).append('%');
+  return b.length()==0?level(id):b.toString();
  }
 
  // Запись результата
@@ -288,7 +317,7 @@ class Hub extends BroadcastReceiver {
  }
  /** Фоном опрашиваются только модели и сервисы, у которых заряд действительно читается. */
  boolean pollable(String id){
-  if(Probe.kind(this,id)!=0)return canScan()||Probe.kind(this,id)==2&&Pipe.supported();
+  if(Probe.kind(this,id)!=0)return canScan()&&Probe.kind(this,id)!=3||Pipe.supported()&&Probe.kind(this,id)>=2;
   int ble=p.getInt("ble"+id,-1);
   if(ble>=0)return ble==1;
   BluetoothDevice d=devices.get(id);

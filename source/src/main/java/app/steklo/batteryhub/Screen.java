@@ -44,7 +44,7 @@ abstract class Screen extends Activity {
  /** Рисунок устройства. Для незнакомого типа остаётся значок. */
  ImageView picture(String id,int size,boolean quiet){
   int res=hub.icon(id),pic=res==R.drawable.ic_speaker?R.drawable.pic_speaker:res==R.drawable.ic_watch?R.drawable.pic_watch:res==R.drawable.ic_phone?R.drawable.pic_phone
-   :res!=R.drawable.ic_headphones?0:Probe.kind(hub,id)==2?R.drawable.pic_headphones_light:R.drawable.pic_headphones_dark;
+   :res!=R.drawable.ic_headphones?0:Probe.kind(hub,id)==3?R.drawable.pic_buds:Probe.kind(hub,id)==2?R.drawable.pic_headphones_light:R.drawable.pic_headphones_dark;
   ImageView v;
   if(pic==0){v=chip(res,quiet?Show.GRAY:INK);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(44),dp(44));p.setMargins(dp((size-44)/2f),dp((size-44)/2f),dp((size-44)/2f),dp((size-44)/2f));v.setLayoutParams(p);return v;}
   v=new ImageView(this);v.setImageResource(pic);v.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -66,6 +66,29 @@ abstract class Screen extends Activity {
   TextView state=text(words,"",14,SOFT);state.setLines(2);state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
   TextView level=text(row,"",26,INK);level.setTypeface(Typeface.DEFAULT_BOLD);
   return new TextView[]{state,level};
+ }
+ /** Три колонки: левый, правый, кейс. Прошлый замер серый и со временем. */
+ LinearLayout columns(LinearLayout parent,String id){
+  LinearLayout l=group(true);l.setGravity(Gravity.TOP);parent.addView(l,new LinearLayout.LayoutParams(-1,-2));l.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+  long[][] a=hub.parts(id);if(a==null)return l;
+  StringBuilder say=new StringBuilder();
+  for(int i=0;i<3;i++){
+   boolean old=hub.old(id,a[i]),plug=a[i][1]==1&&!old;int v=(int)a[i][0],color=old?Show.GRAY:Rules.color(v);
+   LinearLayout c=flex(group(false));l.addView(c);if(i>0)((LinearLayout.LayoutParams)c.getLayoutParams()).leftMargin=dp(14);
+   String when=old&&v>=0&&!hub.stale(id)?", "+(android.text.format.DateUtils.isToday(a[i][2])?android.text.format.DateFormat.format("HH:mm",a[i][2]):android.text.format.DateFormat.format("dd.MM",a[i][2])):"";
+   TextView n=text(c,Hub.PARTS[i]+when,14,SOFT);n.setMaxLines(1);
+   LinearLayout row=group(true);c.addView(row);TextView t=text(row,v<0?"—":v+"%",21,color);t.setTypeface(Typeface.DEFAULT_BOLD);
+   if(plug)row.addView(icon(R.drawable.ic_bolt,color,18));
+   ProgressBar bar=bar(v,color);c.addView(bar,new LinearLayout.LayoutParams(-1,dp(6)));gap(bar,4);
+   say.append(Hub.PARTS[i]).append(' ').append(v<0?"неизвестно":v+"%").append(plug?", заряжается":old&&v>=0?", прошлый замер":"").append(". ");
+  }
+  l.setContentDescription(say);return l;
+ }
+ ProgressBar bar(int v,int color){
+  ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+  LayerDrawable track=new LayerDrawable(new Drawable[]{round(0xff363b45,4),new ClipDrawable(round(color,4),Gravity.START,ClipDrawable.HORIZONTAL)});
+  track.setId(0,android.R.id.background);track.setId(1,android.R.id.progress);
+  bar.setProgressDrawable(track);bar.setProgress(Math.max(0,v));bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return bar;
  }
  View option(String name,int res){
   LinearLayout l=group(true);l.setMinimumHeight(dp(58));l.setPadding(dp(12),dp(6),dp(8),dp(6));l.setClickable(true);

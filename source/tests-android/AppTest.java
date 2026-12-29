@@ -297,9 +297,9 @@ public class AppTest {
   volatile boolean closed,up;boolean refuse,silent;boolean refuse85;int hello;int level=84,status=2;
   public void connect()throws java.io.IOException{if(refuse)throw new java.io.IOException("refused 11:22:33:44:55:66");}
   public java.io.InputStream in(){return new java.io.InputStream(){public int read(){return -1;}public int read(byte[] b,int o,int n)throws java.io.IOException{try{byte[] x=q.take();if(x.length==0)throw new java.io.IOException("closed");System.arraycopy(x,0,b,o,x.length);return x.length;}catch(InterruptedException e){return -1;}}};}
-  public java.io.OutputStream out(){return new java.io.OutputStream(){public void write(int x){}public void write(byte[] b){got.add(b);if(b.length==11&&b[4]==9){assertTrue(Aap.allowed(b[6],b[7]));if(!stubborn){box.put((int)b[6],(int)b[7]);q.add(b.clone());}return;}if(b==Aap.HELLO&&!silent){if(++hello>1||refuse85){q.add(b(1,0,4,0,0x85,0,1,0));up=false;}else{q.add(b(1,0,4,0,0,0,1,0));up=true;}}if(b==Aap.LISTEN&&!silent&&up){q.add(b(4,0,4,0,0x1d,0,9,9));if(control)box.forEach((k,v)->q.add(b(4,0,4,0,9,0,k,v,0,0,0)));q.add(b(4,0,4,0,4,0,1,1,1,level,status,1));}}};}
+  public java.io.OutputStream out(){return new java.io.OutputStream(){public void write(int x){}public void write(byte[] b){got.add(b);if(b.length==11&&b[4]==9){assertTrue(Aap.allowed(b[6],b[7]));if(b[6]==0x34){box.put(0x34,(int)b[7]);return;}if(strict&&b[6]==0x0d&&b[7]==1&&box.getOrDefault(0x34,2)!=1)return;if(!stubborn){box.put((int)b[6],(int)b[7]);q.add(b.clone());}return;}if(b==Aap.HELLO&&!silent){if(++hello>1||refuse85){q.add(b(1,0,4,0,0x85,0,1,0));up=false;}else{q.add(b(1,0,4,0,0,0,1,0));up=true;}}if(b==Aap.LISTEN&&!silent&&up){q.add(b(4,0,4,0,0x1d,0,9,9));if(control)box.forEach((k,v)->q.add(b(4,0,4,0,9,0,k,v,0,0,0)));q.add(cells!=null?cells:b(4,0,4,0,4,0,1,1,1,level,status,1));}}};}
   public void close(){closed=true;q.add(new byte[0]);}
-  final Map<Integer,Integer> box=new LinkedHashMap<>(Map.of(0x0d,2,0x1c,2));boolean control,stubborn;
+  final Map<Integer,Integer> box=new LinkedHashMap<>(Map.of(0x0d,2,0x1c,2));boolean control,stubborn,strict;byte[] cells;
  }
  void real(int ms)throws Exception{for(int i=0;i<ms;i+=50){Thread.sleep(50);idle(50);}}
  @Test public void airpodsPipe()throws Exception{
@@ -366,5 +366,28 @@ public class AppTest {
   // Прошивка не разрешила проснуться: служба остаётся, уведомление тихое
   hub.p.edit().putBoolean("monitor",true).putBoolean("asleep",true).commit();ServiceController<Monitor> q=Robolectric.buildService(Monitor.class).create().startCommand(0,1);idle(5000);hub.links.clear();hub.changed();idle(120000);
   assertFalse(shadowOf(q.get()).isStoppedBySelf());assertEquals("quiet",shadowOf(app.getSystemService(NotificationManager.class)).getNotification(1).getChannelId());
+ }
+ static byte[] duo(int l,int ls,int r,int rs,int c,int cs){return b(4,0,4,0,4,0,3,2,1,r,rs,1,4,1,l,ls,1,8,1,c,cs,1);}
+ @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void podsPro()throws Exception{
+  BluetoothDevice d=dev(MAX,"AirPods Pro (Nikita) - Find My");bond(d);shadowOf(d).setConnected(true);Pods[] pods={new Pods()};pods[0].cells=duo(84,2,82,2,60,2);Pipe.opener=(x,y)->pods[0];
+  try{
+   Main m=open();hub.p.edit().putBoolean("remote",true).putString("alias"+MAX,"AirPods Pro").commit();idle(2000);real(800);
+   assertEquals(3,Probe.kind(hub,MAX));assertEquals(hub.p.getString("report",""),82,hub.value(MAX));assertEquals("Л 84%  П 82%  Кейс 60%",hub.split(MAX));assertTrue(m.remote(MAX));
+   String text=all(m.page);for(String w:new String[]{"Левый","Правый","Кейс","84%","82%","60%","Управление"})assertTrue(text,text.contains(w));shotPage(m,"pro0");
+   // Кейс закрыт: прошлое значение остаётся, но серое; левый заряжается
+   ShadowSystemClock.advanceBy(3,TimeUnit.SECONDS);Thread.sleep(2100);
+   pods[0]=new Pods();pods[0].cells=duo(90,1,82,2,0,4);hub.ask(MAX);real(900);long[][] a=hub.parts(MAX);
+   assertEquals(90,a[0][0]);assertEquals(1,a[0][1]);assertEquals(60,a[2][0]);assertTrue(hub.old(MAX,a[2]));assertFalse(hub.old(MAX,a[0]));assertFalse(hub.charging(MAX));assertEquals("Л 90%  П 82%",hub.split(MAX));shotPage(m,"pro1");
+   // Управление
+   pods[0]=new Pods();pods[0].cells=duo(84,2,82,2,60,2);pods[0].control=true;pods[0].strict=true;pods[0].box.clear();pods[0].box.putAll(Map.of(0x0d,4,0x28,2));
+   Ears r=Robolectric.buildActivity(Ears.class,new Intent().putExtra("id",MAX)).setup().get();real(1200);Phones s=hub.phones;assertEquals(hub.p.getString("report",""),Phones.READY,s.state);shotPage(r,"pro2");
+   assertNotNull(find(r.page,"Адаптивный"));assertEquals(60,hub.parts(MAX)[2][0]);assertFalse(hub.old(MAX,hub.parts(MAX)[2]));
+   press(r.page,"Шумоподавление");real(300);assertEquals(2,(int)pods[0].box.get(0x0d));s.set(Aap.TALK,1);real(300);assertEquals(1,(int)pods[0].box.get(0x28));
+   press(r.page,"Выключено");real(1000);assertEquals(1,(int)pods[0].box.get(0x0d));assertFalse(s.refused);assertEquals("Наушники приняли",s.note);shotPage(r,"pro3");
+   press(r.page,"Вернуть как было");real(900);assertEquals(4,(int)pods[0].box.get(0x0d));assertEquals(2,(int)pods[0].box.get(0x28));r.onStop();
+   // Молчат: понятная ошибка, поиск в эфире не нужен
+   pods[0]=new Pods();pods[0].refuse=true;hub.listen();hub.scan();idle(5000);hub.ask(MAX);real(3500);assertTrue(hub.p.getString("report",""),hub.p.getString("err"+MAX,"").startsWith("Наушники не сообщили"));
+  }finally{Pipe.opener=null;}
+  assertEquals(1,Probe.byName("JBL Go 5"));assertEquals(2,Probe.byName("AirPods Max — Никита"));assertEquals(3,Probe.byName("AirPods Pro"));assertEquals(0,Probe.byName("WH-1000XM5"));
  }
 }

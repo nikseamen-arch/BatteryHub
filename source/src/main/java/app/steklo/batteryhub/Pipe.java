@@ -75,7 +75,7 @@ class Pipe {
    OutputStream o=l.out();o.write(Aap.HELLO);o.flush();
    if(!waitAnswer(patience)){if(!done&&l==link){log.accept("AAP no welcome");l.close();}return;}
    o.write(Aap.ABILITIES);o.flush();rest(300);
-   for(int i=0;!done&&!settled&&l==link&&i<3;i++){o.write(Aap.LISTEN);o.flush();log.accept("AAP asked");rest(2500);}
+   for(int i=0;!done&&(i==0||!settled)&&l==link&&i<3;i++){o.write(Aap.LISTEN);o.flush();log.accept("AAP asked");rest(2500);}
    // Дальше ждать нечего
    if(!done&&l==link&&!(keep&&settled))l.close();
   }catch(Exception e){if(!done)log.accept("AAP write "+e.getClass().getSimpleName());}

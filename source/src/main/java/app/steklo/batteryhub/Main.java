@@ -57,7 +57,7 @@ public class Main extends Screen {
   if(code==3&&pending!=null){String id=pending;pending=null;hub.ask(id);}
  }
  void request(String id){
-  if(!hub.canScan()&&Probe.kind(hub,id)!=0){pending=id;requestPermissions(new String[]{SCAN,CONNECT},3);}
+  if(!hub.canScan()&&Probe.kind(hub,id)!=0&&Probe.kind(hub,id)!=3){pending=id;requestPermissions(new String[]{SCAN,CONNECT},3);}
   else hub.ask(id);
  }
  void export(){
@@ -87,7 +87,7 @@ public class Main extends Screen {
   if(tab==1)return b.append(hub.p.getBoolean("showPhone",false)).append(widgets()).toString();
   List<String> all=new ArrayList<>(hub.present());all.addAll(hub.devices.keySet());all.addAll(hub.past());all.add(Hub.PHONE);
   b.append(hub.visible(Hub.PHONE)).append(hub.p.getBoolean("remote",false)).append(hub.p.getBoolean("paired",true));
-  for(String id:all)b.append('|').append(hub.name(id)).append(hub.level(id)).append(hub.color(id)).append(status(id)).append(hub.error(id)).append(asked(id)).append(busy(id));
+  for(String id:all)b.append('|').append(hub.name(id)).append(hub.level(id)).append(hub.color(id)).append(status(id)).append(hub.error(id)).append(asked(id)).append(busy(id)).append(hub.p.getString("parts"+id,""));
   return b.toString();
  }
  String asked(String id){Hub.Guess g=hub.guess(id);return g==null?"":g.level+"@"+g.at;}
@@ -179,12 +179,10 @@ public class Main extends Screen {
    gap(text(box,error+(v<0?"":" Показан прошлый замер, "+Show.age(hub.age(id))+"."),15,BODY),8);
    button(box,"Повторить",false,()->request(id));return;
   }
-  ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-  LayerDrawable track=new LayerDrawable(new Drawable[]{round(0xff363b45,4),new ClipDrawable(round(color,4),Gravity.START,ClipDrawable.HORIZONTAL)});
-  track.setId(0,android.R.id.background);track.setId(1,android.R.id.progress);
-  bar.setProgressDrawable(track);bar.setProgress(Math.max(0,v));bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-  box.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));gap(bar,8);
-  LinearLayout foot=group(true);foot.setMinimumHeight(dp(phone?32:48));box.addView(foot,new LinearLayout.LayoutParams(-1,-2));
+  View bar;
+  if(hub.parts(id)!=null){bar=columns(box,id);gap(bar,10);}
+  else{bar=bar(v,color);box.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));gap(bar,8);}
+  LinearLayout foot=group(true);foot.setMinimumHeight(dp(phone?32:48));box.addView(foot,new LinearLayout.LayoutParams(-1,-2));if(hub.parts(id)!=null)gap(foot,6);
   flex(text(foot,status(id),14,SOFT)).setPadding(0,dp(8),0,dp(8));
   if(!phone&&!busy(id)){
    if(remote(id))foot.addView(tune(id));
@@ -193,12 +191,12 @@ public class Main extends Screen {
   box.setPadding(dp(16),dp(14),dp(phone?16:10),dp(phone?10:4));
   if(!phone){row.setPadding(0,0,dp(6),0);((LinearLayout.LayoutParams)bar.getLayoutParams()).rightMargin=dp(6);}
  }
- boolean remote(String id){int k=Probe.kind(hub,id);return hub.p.getBoolean("remote",false)&&(k==1||k==2&&Pipe.supported())&&hub.link(id)==Links.ON;}
+ boolean remote(String id){int k=Probe.kind(hub,id);return hub.p.getBoolean("remote",false)&&(k==1||k>=2&&Pipe.supported())&&hub.link(id)==Links.ON;}
  View tune(String id){
   LinearLayout l=group(true);l.setMinimumHeight(dp(48));l.setPadding(dp(14),0,dp(16),0);l.setClickable(true);l.setContentDescription("Управление, "+hub.name(id));
   l.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),round(chipColor(),16),null));
   l.addView(icon(R.drawable.ic_settings,MINT,20));TextView t=title(l,"Управление",15);t.setTextColor(MINT);((LinearLayout.LayoutParams)t.getLayoutParams()).leftMargin=dp(8);
-  tap(l,()->startActivity(new Intent(this,Probe.kind(hub,id)==2?Ears.class:Remote.class).putExtra("id",id)));return l;
+  tap(l,()->startActivity(new Intent(this,Probe.kind(hub,id)>=2?Ears.class:Remote.class).putExtra("id",id)));return l;
  }
  /** Отключённое устройство с прошлым замером. */
  void quiet(String id){
@@ -222,7 +220,7 @@ public class Main extends Screen {
    else requestPermissions(new String[]{CONNECT,SCAN,NOTIFY},2);
   });
   LinearLayout speaker=card();title(speaker,"Управление устройствами",18);
-  gap(text(speaker,"JBL Go 5 и AirPods Max"+(Pipe.supported()?"":" (им нужен Android 17)")+". Приложение меняет настройки только по вашему нажатию.",14,SOFT),6);
+  gap(text(speaker,"JBL Go 5 и AirPods"+(Pipe.supported()?"":" (им нужен Android 17)")+". Приложение меняет настройки только по вашему нажатию.",14,SOFT),6);
   toggle(speaker,"Включить управление","remote");
   LinearLayout style=card();title(style,"Оформление",18);
   button(style,amoled()?"Тема: AMOLED":"Тема: графит",false,()->{hub.p.edit().putInt("theme",amoled()?0:1).apply();hub.changed();});

@@ -3,13 +3,13 @@ import android.bluetooth.BluetoothDevice;
 import android.os.SystemClock;
 import java.util.*;
 
-/** Канал управления AirPods Max, пока открыт их экран. Настройка меняется на экране, только когда наушники её подтвердили. */
+/** Канал управления AirPods, пока открыт их экран. Настройка меняется на экране, только когда наушники её подтвердили. */
 final class Phones {
  static final int SEARCH=0, READY=1, SENDING=2, FAILED=3;
  final Hub hub;final String id;
- final Map<Integer,Integer> values=new HashMap<>();
+ final Map<Integer,Integer> values=new TreeMap<>();
  /** Что стояло при открытии экрана. */
- final Map<Integer,Integer> start=new HashMap<>();
+ final Map<Integer,Integer> start=new TreeMap<>();
  int state=SEARCH;String note="Подключаюсь…";boolean refused;
  private final Object token=new Object();
  private final Deque<int[]> queue=new ArrayDeque<>();
@@ -42,9 +42,10 @@ final class Phones {
  void close(){if(closed)return;closed=true;drop();if(hub.phones==this)hub.phones=null;hub.sync();}
 
  private void packet(byte[] b){
-  if(aap.accept(b)){hub.log("PHONES "+aap.detail);hub.record(id,aap.level,Rules.AIRPODS,aap.charging);hub.changed();}
+  boolean known=aap.accept(b);if(Aap.code(b)==4){hub.log("PHONES "+aap.detail);hub.parts(id,aap);hub.changed();}
+  if(known){hub.record(id,aap.level,Rules.AIRPODS,aap.charging);hub.changed();}
   int[] c=Aap.control(b);
-  if(c==null||c[0]!=Aap.MODE&&c[0]!=Aap.CROWN)return;
+  if(c==null||!Aap.allowed(c[0],c[1]))return;
   hub.log(String.format("PHONES report %02x=%02x",c[0],c[1]));
   values.put(c[0],c[1]);start.putIfAbsent(c[0],c[1]);
   if(state==SEARCH){pipe.settled=true;show(READY,"Подключены");}
@@ -56,14 +57,20 @@ final class Phones {
   now=queue.poll();
   if(now==null){again=0;show(READY,refused?"Наушники не приняли настройку":"Наушники приняли");return;}
   int[] op=now;hub.log(String.format("PHONES set %02x=%02x",op[0],op[1]));pipe.send(Aap.set(op[0],op[1]));
+  // О разрешении режима «Выключено» наушники могут не сообщать, ответа не ждём
+  if(op[0]==Aap.ALLOW_OFF){later(()->{if(now==op){now=null;next();}},400);return;}
   later(()->{if(now!=op)return;now=null;refused=true;hub.log(String.format("PHONES set %02x refused, now=%s",op[0],values.get(op[0])));next();},3000);
  }
  /** Настройку, о которой наушники не сообщили, не меняем. */
  void set(int field,int v){
   Integer old=values.get(field);
-  if(state!=READY||old==null||old==v||!Aap.allowed(field,v))return;
-  refused=false;queue.add(new int[]{field,v});show(SENDING,"Отправляю…");next();
+  if(state!=READY||old==null||old==v||!Aap.allowed(field,v)||field==Aap.MODE&&v==4&&!buds())return;
+  refused=false;
+  // AirPods Pro отвергают «Выключено», пока оно не разрешено отдельной настройкой
+  if(field==Aap.MODE&&v==1&&buds()&&!Integer.valueOf(1).equals(values.get(Aap.ALLOW_OFF)))queue.add(new int[]{Aap.ALLOW_OFF,1});
+  queue.add(new int[]{field,v});show(SENDING,"Отправляю…");next();
  }
+ private boolean buds(){return Probe.kind(hub,id)==3;}
  boolean changed(){for(Map.Entry<Integer,Integer> e:start.entrySet())if(!e.getValue().equals(values.get(e.getKey()))&&Aap.allowed(e.getKey(),e.getValue()))return true;return false;}
  void undo(){
   if(state!=READY||!changed())return;
