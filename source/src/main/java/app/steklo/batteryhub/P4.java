@@ -5,6 +5,8 @@ final class P4 {
   return new byte[]{0,(byte)221,1,0,1,0,2,0,(byte)key,0};
  }
  static final int LIGHT=0x0d00, EFFECT=0x0d40, BOOST=0x2006, STYLE=0x0e01, FILTERS=0x0e7e;
+ /** Go 5 сообщает эквалайзер в 0E7E, а принимает в 0E7F (openjbl и JBLControl, MIT). На запись в 0E7E отвечает «успех», но ничего не меняет. */
+ static final int SET_FILTERS=0x0e7f;
  /** Чтение поля, только из списка известных. */
  static byte[] get(int field){
   if(field!=LIGHT&&field!=EFFECT&&field!=BOOST&&field!=STYLE&&field!=FILTERS)throw new IllegalArgumentException();
@@ -26,7 +28,7 @@ final class P4 {
  static byte[] style(byte[] x){
   if(!filters(x))throw new IllegalArgumentException();
   byte[] a=new byte[12+x.length];int n=x.length+4;
-  a[1]=(byte)221;a[2]=2;a[4]=1;a[6]=(byte)n;a[7]=(byte)(n>>8);a[8]=(byte)FILTERS;a[9]=(byte)(FILTERS>>8);a[10]=(byte)x.length;a[11]=(byte)(x.length>>8);
+  a[1]=(byte)221;a[2]=2;a[4]=1;a[6]=(byte)n;a[7]=(byte)(n>>8);a[8]=(byte)SET_FILTERS;a[9]=(byte)(SET_FILTERS>>8);a[10]=(byte)x.length;a[11]=(byte)(x.length>>8);
   System.arraycopy(x,0,a,12,x.length);return a;
  }
  /** Поля одиночного успешного ответа (cmd 1 или 3). Пусто, если ответ повреждён или с ошибкой. */

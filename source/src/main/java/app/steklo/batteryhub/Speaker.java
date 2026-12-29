@@ -168,7 +168,7 @@ final class Speaker extends BluetoothGattCallback {
    if(!c.getUuid().equals(Probe.jbl(1)))return;
    if(!known){int v=identity.accept(b);if(v>=0)meet(v);return;}
    int st=P4.written(b);
-   if(st>=0&&now!=null&&now.set){if(st!=0)hub.log("SET status="+st);done();return;}
+   if(st>=0&&now!=null&&now.set){if(st!=0||now.raw!=null)hub.log("SET status="+st);done();return;}
    Map<Integer,byte[]> f=P4.fields(b);boolean fresh=false;
    for(Map.Entry<Integer,byte[]> e:f.entrySet()){
     byte[] x=e.getValue();
@@ -215,7 +215,7 @@ final class Speaker extends BluetoothGattCallback {
    again=0;String line="CONTROL ready "+values;if(state!=READY||!line.equals(logged))hub.log(line);logged=line;show(READY,refused?"Колонка не приняла настройку":state==SENDING?"Колонка приняла":"Подключена");return;
   }
   Op op=now;
-  if(op.set)hub.log(String.format("SET %04x=%02x",op.field,op.value));
+  if(op.set)hub.log(String.format("SET %04x=%02x mtu=%d",op.raw!=null?P4.SET_FILTERS:op.field,op.value,mtu));
   int rc=put(!op.set?P4.get(op.field):op.raw!=null?P4.style(op.raw):P4.set(op.field,op.value));
   if(rc!=0){
    now=null;
@@ -226,7 +226,7 @@ final class Speaker extends BluetoothGattCallback {
  }
  private void expired(Op op){
   now=null;
-  if(op.set){step();return;}
+  if(op.set){hub.log("SET no reply");step();return;}
   if(++op.tries<2)ops.addFirst(op);
   else if(op.value>=0)refuse(op);
   // Неизвестное значение просто не показываем

@@ -210,7 +210,8 @@ public class AppTest {
    if(f==4)s.onCharacteristicChanged(sg,rx(),MODEL);else if(f==13)s.onCharacteristicChanged(sg,rx(),level(100));
    else if(f==P4.FILTERS){byte[] y=Arrays.copyOf(b(0,221,1,0,1,0,147,0,0,0,0x7e,14,141,0),155);System.arraycopy(eqOf(box.get(0x0e01)),0,y,14,141);s.onCharacteristicChanged(sg,rx(),y);}
    else if(box.containsKey(f))s.onCharacteristicChanged(sg,rx(),frame(1,f,box.get(f)));
-  }else if(f==P4.FILTERS){sets++;assertEquals(153,w.length);byte[] x=Arrays.copyOfRange(w,12,153);assertTrue(Arrays.equals(eqOf(x[0]&255),x));s.onCharacteristicChanged(sg,rx(),b(0,221,2,0,1,0,2,0,0,0));if(!stubborn){box.put(0x0e01,x[0]&255);note(x[0]&255);}
+  }else if(f==P4.FILTERS){sets++;s.onCharacteristicChanged(sg,rx(),b(0,221,2,0,1,0,2,0,0,0));
+  }else if(f==P4.SET_FILTERS){sets++;assertEquals(153,w.length);byte[] x=Arrays.copyOfRange(w,12,153);assertTrue(Arrays.equals(eqOf(x[0]&255),x));s.onCharacteristicChanged(sg,rx(),b(0,221,2,0,1,0,2,0,0,0));if(!stubborn){box.put(0x0e01,x[0]&255);note(x[0]&255);}
   }else{sets++;int v=w[12]&255;assertTrue(P4.allowed(f,v));s.onCharacteristicChanged(sg,rx(),b(0,221,2,0,1,0,2,0,0,0));if(!stubborn){box.put(f,v);s.onCharacteristicChanged(sg,rx(),frame(3,f,v));}}
  }
  static byte[] eqOf(int style){byte[] x=new byte[141];x[0]=(byte)style;for(int i=1;i<141;i++)x[i]=(byte)(style*7+i*31);return x;}
