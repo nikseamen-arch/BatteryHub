@@ -1,121 +1,286 @@
 package app.steklo.batteryhub;
-import android.app.*;
 import android.bluetooth.*;
 import android.content.*;
 import android.os.*;
 import java.util.*;
 import static android.bluetooth.BluetoothDevice.*;
 
+/** Состояние процесса: устройства, связь, замеры, очередь запросов. Работает в главном потоке. */
 class Hub extends BroadcastReceiver {
+ static final String VERSION="1.1.3";
  static final String LEVEL="android.bluetooth.device.action.BATTERY_LEVEL_CHANGED";
  static final String PHONE="phone";
  static Hub instance;
+
+ /** Показание, которое владелец ещё не подтвердил. */
+ static final class Guess{final int level;final String source,address;Guess(int v,String s,String a){level=v;source=s;address=a;}}
+
  final Context c;
  final SharedPreferences p;
  final Handler h=new Handler(Looper.getMainLooper());
  final LinkedHashMap<String,BluetoothDevice> devices=new LinkedHashMap<>();
- final Set<String> live=new LinkedHashSet<>();
+ final Links links=new Links();
+ final Polls polls=new Polls();
+ final Map<String,Long> since=new HashMap<>();
+ final Map<String,Guess> guesses=new HashMap<>();
+ final Set<String> listed=new HashSet<>();
  Runnable ui;
- String status="";
  Probe active;
- int generation;
+ boolean registered;
+ private String own="";
+ private long ownUntil;
+
  static Hub get(Context c){if(instance==null)instance=new Hub(c.getApplicationContext());return instance;}
- Hub(Context ctx){c=ctx;p=c.getSharedPreferences("hub",0);live.add(PHONE);}
+ Hub(Context ctx){
+  c=ctx;p=c.getSharedPreferences("hub",0);
+  log("=== Battery Hub "+VERSION+", "+android.text.format.DateFormat.format("dd.MM.yyyy",System.currentTimeMillis())+" ===");
+ }
+
+ // Разрешения и адаптер
  boolean allowed(){return c.checkSelfPermission("android.permission.BLUETOOTH_CONNECT")==0;}
+ boolean canScan(){return c.checkSelfPermission("android.permission.BLUETOOTH_SCAN")==0;}
  BluetoothAdapter adapter(){return c.getSystemService(BluetoothManager.class).getAdapter();}
  boolean enabled(){try{return allowed()&&adapter()!=null&&adapter().isEnabled();}catch(Exception e){return false;}}
+ boolean auto(){return p.getBoolean("auto",true);}
+
+ // Сохранённые данные
  String name(String id){return p.getString("alias"+id,p.getString("name"+id,id.equals(PHONE)?Build.MODEL:"Bluetooth"));}
  int value(String id){return p.getInt("v"+id,-1);}
- String time(String id){return android.text.format.DateFormat.format("dd.MM HH:mm",p.getLong("t"+id,0)).toString();}
- void save(String id,int v){
-  if(!visible(id)||v<0||v>100)return;
-  int old=value(id);
-  long now=System.currentTimeMillis();
-  SharedPreferences.Editor edit=p.edit().putInt("v"+id,v).putLong("t"+id,now);
-  if(old!=v){
-   String history=now+","+v+";"+p.getString("log"+id,"");
-   String[] rows=history.split(";");
-   edit.putString("log"+id,String.join(";",Arrays.copyOf(rows,Math.min(100,rows.length)))+";");
-   int threshold=Rules.cross(old,v);
-   if(threshold>0&&Monitor.self!=null&&p.getBoolean("alerts",true))Monitor.self.warn(id,v);
-  }
-  edit.apply();
- }
+ long measured(String id){return p.getLong("t"+id,0);}
+ long age(String id){return Math.max(0,System.currentTimeMillis()-measured(id));}
+ String source(String id){return p.getString("source"+id,"");}
  boolean visible(String id){return !PHONE.equals(id)||p.getBoolean("showPhone",false);}
+ /** Последняя ошибка, если после неё не было успешного замера. Неудача фонового запроса не заслоняет свежий замер. */
+ String error(String id){return p.getLong("errt"+id,0)>measured(id)&&(p.getBoolean("errm"+id,false)||stale(id))?p.getString("err"+id,""):"";}
+
+ // Единое представление
+ int link(String id){return PHONE.equals(id)?Links.ON:links.state(id);}
+ boolean approx(String id){return Rules.rank(source(id).isEmpty()?Rules.ANDROID:source(id))==0;}
+ boolean stale(String id){
+  if(value(id)<0)return true;
+  Long from=since.get(id);
+  return Show.stale(link(id),age(id),!PHONE.equals(id)&&Rules.polled(source(id)),PHONE.equals(id)||from!=null&&measured(id)>=from);
+ }
+ int color(String id){return stale(id)?Show.GRAY:Rules.color(value(id));}
+ String level(String id){return Show.level(value(id),approx(id));}
+ String note(String id){return Show.note(link(id),value(id),age(id),approx(id),stale(id));}
+ /** Время замера для виджета и шторки: в отличие от «N мин назад», не врёт между обновлениями. */
+ String clock(String id){
+  if(value(id)<0)return "";
+  long t=measured(id);
+  return android.text.format.DateUtils.isToday(t)?android.text.format.DateFormat.format("HH:mm",t).toString():android.text.format.DateFormat.format("dd.MM",t).toString();
+ }
+ int icon(String id){
+  if(PHONE.equals(id))return R.drawable.ic_phone;
+  int kind=Probe.kind(this,id),type=p.getInt("class"+id,0);
+  if(kind==1||type==0x414||type==0x41c)return R.drawable.ic_speaker;
+  if(kind==2||type==0x404||type==0x408||type==0x418)return R.drawable.ic_headphones;
+  if((type&0x1f00)==0x700)return R.drawable.ic_watch;
+  return R.drawable.ic_device;
+ }
+ /** Подключённые или, возможно, подключённые аксессуары. */
+ List<String> present(){List<String> l=links.present();l.retainAll(devices.keySet());return l;}
+ /** Отключённые устройства с замерами, свежие первыми. */
+ List<String> past(){
+  List<String> now=present(),l=new ArrayList<>();
+  for(String key:p.getAll().keySet())if(key.startsWith("log")){
+   String id=key.substring(3);
+   if(!PHONE.equals(id)&&!now.contains(id)&&(devices.isEmpty()||devices.containsKey(id)))l.add(id);
+  }
+  l.sort((a,b)->Long.compare(measured(b),measured(a)));
+  return l;
+ }
+
+ // Запись результата
+ void record(String id,int v,String source){
+  if(!visible(id)||v<0||v>100||!Rules.accept(source,source(id),age(id)))return;
+  int old=value(id);long now=System.currentTimeMillis();
+  SharedPreferences.Editor edit=p.edit().putInt("v"+id,v).putLong("t"+id,now).putString("source"+id,source).remove("err"+id).remove("errt"+id).remove("errm"+id);
+  if(old!=v){
+   String[] rows=(now+","+v+";"+p.getString("log"+id,"")).split(";");
+   edit.putString("log"+id,String.join(";",Arrays.copyOf(rows,Math.min(100,rows.length)))+";");
+  }
+  int warned=Rules.rearm(p.getInt("warn"+id,0),v);
+  int threshold=Rules.alarm(warned,old,v);
+  if(threshold>0&&Monitor.self!=null&&p.getBoolean("alerts",true)){warned=threshold;Monitor.self.warn(id,v);}
+  edit.putInt("warn"+id,warned).apply();
+ }
+ void fail(String id,String text,boolean manual){p.edit().putString("err"+id,text).putBoolean("errm"+id,manual).putLong("errt"+id,System.currentTimeMillis()).apply();}
  void phone(){Intent i=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));if(i!=null)battery(i);}
- void battery(Intent i){int scale=i.getIntExtra("scale",100);if(scale>0)save(PHONE,100*i.getIntExtra("level",-1)/scale);}
+ void battery(Intent i){
+  int scale=i.getIntExtra("scale",100),level=i.getIntExtra("level",-1);
+  if(scale>0&&level>=0)record(PHONE,100*level/scale,Rules.ANDROID);
+ }
  void changed(){if(ui!=null)ui.run();Widget.refresh(c);if(Monitor.self!=null)Monitor.self.update();}
+ void log(String msg){
+  String s=p.getString("report","")+android.text.format.DateFormat.format("HH:mm:ss",System.currentTimeMillis())+" "+msg+"\n";
+  p.edit().putString("report",s.substring(Math.max(0,s.length()-24000))).apply();
+ }
+
+ // Подтверждение привязки
+ void confirm(String id,boolean mine){
+  Guess g=guesses.remove(id);
+  if(g==null)return;
+  if(mine){p.edit().putString("bind"+id,g.address).apply();record(id,g.level,g.source);}
+  else fail(id,"Показание было чужим. Выключите соседнее устройство и повторите.",true);
+  log(mine?"BIND confirmed":"BIND rejected");changed();
+ }
+
+ // Связь
  void remember(BluetoothDevice d){
   String id=d.getAddress();devices.put(id,d);
-  try{String n=d.getName();if(n!=null)p.edit().putString("name"+id,n).apply();}catch(SecurityException ignored){}
+  try{
+   String n=d.getName();BluetoothClass k=d.getBluetoothClass();SharedPreferences.Editor e=p.edit();
+   if(n!=null){e.putString("name"+id,n);int kind=Probe.byName(n);if(kind>0)e.putInt("kind"+id,kind);}
+   if(k!=null)e.putInt("class"+id,k.getDeviceClass());
+   e.apply();
+  }catch(SecurityException ignored){}
  }
+ /** Скрытые методы Android. null, если прошивка их не даёт. */
+ static Object system(BluetoothDevice d,String method){try{return BluetoothDevice.class.getMethod(method).invoke(d);}catch(Exception e){return null;}}
+
  void scan(){
-  int token=++generation;
   phone();
-  if(!enabled()){attempted.clear();devices.clear();live.clear();live.add(PHONE);changed();return;}
+  if(!enabled()){off();changed();return;}
+  int g=links.begin(Links.ACL,BluetoothProfile.HEADSET,BluetoothProfile.A2DP,BluetoothProfile.LE_AUDIO,BluetoothProfile.GATT);
+  h.postDelayed(()->{links.finish(g);sync();},4000);
   try{
    BluetoothAdapter a=adapter();
-   for(BluetoothDevice d:a.getBondedDevices())remember(d);
-   for(BluetoothDevice d:c.getSystemService(BluetoothManager.class).getConnectedDevices(BluetoothProfile.GATT)){remember(d);live.add(d.getAddress());}
-   for(int profile:new int[]{1,2,22})a.getProfileProxy(c,new BluetoothProfile.ServiceListener(){
-    public void onServiceDisconnected(int type){}
-    public void onServiceConnected(int type,BluetoothProfile proxy){
-     try{if(token==generation&&enabled())for(BluetoothDevice d:proxy.getConnectedDevices()){remember(d);live.add(d.getAddress());}}
-     catch(Exception ignored){}finally{a.closeProfileProxy(type,proxy);}changed();auto();
-    }
-   },profile);
-  }catch(Exception e){status="Часть профилей Bluetooth недоступна";}
-  changed();
- }
- boolean registered;
- final Runnable refreshJbl=new Runnable(){
-  public void run(){
-   if(!registered)return;
-   if(enabled()&&canScan()&&active==null&&p.getBoolean("auto",true)){
-    for(String id:live)if(Probe.kind(Hub.this,id)==1&&devices.containsKey(id)){read(devices.get(id));break;}
+   Set<String> bonded=new HashSet<>();
+   for(BluetoothDevice d:a.getBondedDevices()){remember(d);bonded.add(d.getAddress());}
+   devices.keySet().retainAll(bonded);
+   List<String> acl=new ArrayList<>();boolean answered=true;
+   for(BluetoothDevice d:devices.values()){
+    Object on=system(d,"isConnected");
+    if(!(on instanceof Boolean))answered=false;
+    else if((Boolean)on&&!own(d.getAddress()))acl.add(d.getAddress());
    }
-   h.postDelayed(this,300000);
-  }
- };
+   for(String id:devices.keySet())if(own(id)&&links.on(id))acl.add(id);
+   if(answered)links.snapshot(g,Links.ACL,acl);else links.skip(g,Links.ACL);
+   List<String> gatt=new ArrayList<>();
+   for(BluetoothDevice d:c.getSystemService(BluetoothManager.class).getConnectedDevices(BluetoothProfile.GATT))
+    if(bonded.contains(d.getAddress())&&!own(d.getAddress()))gatt.add(d.getAddress());
+   links.snapshot(g,BluetoothProfile.GATT,gatt);
+   for(int profile:new int[]{BluetoothProfile.HEADSET,BluetoothProfile.A2DP,BluetoothProfile.LE_AUDIO})ask(a,g,profile);
+  }catch(Exception e){log("scan "+e.getClass().getSimpleName());links.finish(g);}
+  sync();
+ }
+ private void ask(BluetoothAdapter a,int g,int profile){
+  boolean started=a.getProfileProxy(c,new BluetoothProfile.ServiceListener(){
+   public void onServiceDisconnected(int type){}
+   public void onServiceConnected(int type,BluetoothProfile proxy){
+    try{
+     List<String> ids=new ArrayList<>();
+     for(BluetoothDevice d:proxy.getConnectedDevices())ids.add(d.getAddress());
+     links.snapshot(g,type,ids);
+    }catch(Exception e){links.fail(g,type);}
+    finally{try{a.closeProfileProxy(type,proxy);}catch(Exception ignored){}}
+    sync();
+   }
+  },profile);
+  if(!started){if(profile==BluetoothProfile.LE_AUDIO)links.skip(g,profile);else links.fail(g,profile);}
+ }
+ void off(){
+  if(active!=null)active.cancel();
+  polls.clear();links.clear();since.clear();guesses.clear();h.removeCallbacks(pump);
+ }
  void listen(){
   if(registered)return;
-  registered=true;h.postDelayed(refreshJbl,300000);
+  registered=true;
   IntentFilter f=new IntentFilter();
   for(String a:new String[]{Intent.ACTION_BATTERY_CHANGED,LEVEL,ACTION_ACL_CONNECTED,ACTION_ACL_DISCONNECTED,BluetoothAdapter.ACTION_STATE_CHANGED})f.addAction(a);
   c.registerReceiver(this,f,Context.RECEIVER_EXPORTED);
  }
- void stop(){if(ui==null&&Monitor.self==null&&registered){c.unregisterReceiver(this);registered=false;h.removeCallbacks(refreshJbl);attempted.clear();live.clear();live.add(PHONE);}}
+ /** Экран закрыт и службы нет: фоновой работы не остаётся. */
+ void stop(){
+  if(ui!=null||Monitor.self!=null||!registered)return;
+  c.unregisterReceiver(this);registered=false;
+  if(active!=null)active.cancel();
+  h.removeCallbacks(pump);polls.clear();links.unsure();since.clear();
+ }
+ /** Адрес нашей служебной GATT-сессии: её события не означают подключение аксессуара. */
+ void owns(String address,boolean open){own=address;ownUntil=open?Long.MAX_VALUE:SystemClock.elapsedRealtime()+3000;}
+ private boolean own(String id){return own.equals(id)&&SystemClock.elapsedRealtime()<ownUntil;}
+
  public void onReceive(Context ctx,Intent i){
   String a=i.getAction();
   if(Intent.ACTION_BATTERY_CHANGED.equals(a)){battery(i);changed();return;}
   if(BluetoothAdapter.ACTION_STATE_CHANGED.equals(a)){scan();return;}
   BluetoothDevice d=i.getParcelableExtra(EXTRA_DEVICE,BluetoothDevice.class);
   if(d==null||!allowed())return;
+  try{if(d.getBondState()!=BOND_BONDED)return;}catch(SecurityException e){return;}
   remember(d);String id=d.getAddress();
-  if((ACTION_ACL_CONNECTED.equals(a)||ACTION_ACL_DISCONNECTED.equals(a))&&i.getIntExtra("android.bluetooth.device.extra.TRANSPORT",0)==TRANSPORT_LE&&Probe.kind(this,id)!=0)return;
-  if(ACTION_ACL_DISCONNECTED.equals(a)){live.remove(id);if(active==null||!active.id.equals(id))attempted.remove(id);}
-  else {live.add(id);if(ACTION_ACL_CONNECTED.equals(a))h.postDelayed(this::auto,1600);if(LEVEL.equals(a)){int v=i.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL",-1);if(v>=0&&v<=100){p.edit().putString("source"+id,"Android").apply();save(id,v);}}}
-  changed();
+  boolean le=i.getIntExtra(EXTRA_TRANSPORT,0)==TRANSPORT_LE;
+  if(ACTION_ACL_CONNECTED.equals(a)){if(!le||!own(id))links.up(id,le);}
+  else if(ACTION_ACL_DISCONNECTED.equals(a)){
+   if(links.down(id,le)&&!own(id)){scan();return;}
+  }else if(LEVEL.equals(a)){
+   int v=i.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL",-1);
+   if(v>=0&&v<=100){record(id,v,Rules.ANDROID);if(!links.on(id)){scan();return;}}
+  }
+  sync();
+ }
+
+ // Очередь запросов
+ private final Runnable pump=this::pump;
+ /** Приводит очередь в соответствие со связью. */
+ void sync(){
+  long now=SystemClock.elapsedRealtime();
+  for(String id:devices.keySet()){
+   int s=links.state(id);
+   if(s==Links.ON){
+    if(!since.containsKey(id)){since.put(id,System.currentTimeMillis());h.postDelayed(()->{if(links.on(id)){seed(id);changed();}},1600);}
+    if(pollable(id))polls.watch(id,now+first(id));
+   }else if(s==Links.OFF){since.remove(id);polls.unwatch(id);guesses.remove(id);}
+  }
+  if(active!=null&&!active.manual&&links.state(active.id)==Links.OFF)active.cancel();
+  changed();pump();
+ }
+ /** Android мог узнать заряд до запуска приложения. */
+ private void seed(String id){
+  BluetoothDevice d=devices.get(id);Long from=since.get(id);
+  if(d==null||from==null||measured(id)>=from)return;
+  Object v=system(d,"getBatteryLevel");
+  if(v instanceof Integer)record(id,(Integer)v,Rules.ANDROID);
+ }
+ private long first(String id){
+  long age=age(id);
+  return Rules.polled(source(id))&&age<Polls.INTERVAL?Polls.INTERVAL-age:1600;
+ }
+ /** Фоном опрашиваются только модели и сервисы, у которых заряд действительно читается. */
+ boolean pollable(String id){
+  if(Probe.kind(this,id)!=0)return canScan();
+  int ble=p.getInt("ble"+id,-1);
+  if(ble>=0)return ble==1;
+  BluetoothDevice d=devices.get(id);
+  try{
+   if(d==null)return false;
+   if(d.getType()==DEVICE_TYPE_LE)return true;
+   ParcelUuid[] all=d.getUuids();
+   if(all!=null)for(ParcelUuid u:all)if(u.getUuid().equals(uuid("180f")))return true;
+  }catch(SecurityException ignored){}
+  return false;
+ }
+ void ask(String id){
+  if(!devices.containsKey(id)||!enabled()||active!=null&&active.id.equals(id))return;
+  guesses.remove(id);polls.ask(id);changed();pump();
+ }
+ private void pump(){
+  h.removeCallbacks(pump);
+  if(!registered||active!=null||!enabled())return;
+  long now=SystemClock.elapsedRealtime();
+  for(String id;(id=polls.next(now,auto()))!=null;){
+   BluetoothDevice d=devices.get(id);
+   if(d==null){polls.unwatch(id);continue;}
+   active=new Probe(this,d,polls.wasManual);active.start();return;
+  }
+  long wait=auto()?polls.pause(now):-1;
+  if(wait>=0)h.postDelayed(pump,Math.max(500,wait));
+ }
+ void finished(Probe probe,boolean ok){
+  if(active!=probe)return;
+  active=null;polls.done(probe.id,ok,SystemClock.elapsedRealtime());
+  changed();h.removeCallbacks(pump);h.postDelayed(pump,800);
  }
  static UUID uuid(String code){return UUID.fromString("0000"+code+"-0000-1000-8000-00805f9b34fb");}
- final Set<String> attempted=new HashSet<>();
- boolean canScan(){return c.checkSelfPermission("android.permission.BLUETOOTH_SCAN")==0;}
- void log(String msg){
-  String s=p.getString("report","")+android.text.format.DateFormat.format("HH:mm:ss",System.currentTimeMillis())+" "+msg+"\n";
-  p.edit().putString("report",s.substring(Math.max(0,s.length()-24000))).apply();
- }
- void auto(){
-  if(active!=null||!registered||!enabled()||!p.getBoolean("auto",true))return;
-  for(String id:live){
-   BluetoothDevice d=devices.get(id);
-   if(d==null||attempted.contains(id))continue;
-   try{if(d.getBondState()!=BOND_BONDED)continue;}catch(Exception e){continue;}
-   if(Probe.kind(this,id)!=0&&!canScan())continue;
-   read(d);return;
-  }
- }
- void read(BluetoothDevice d){
-  if(active!=null||d==null||!enabled())return;
-  attempted.add(d.getAddress());active=new Probe(this,d);active.start();
- }
 }

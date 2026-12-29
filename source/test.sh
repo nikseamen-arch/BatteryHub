@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")"
+j=src/main/java/app/steklo/batteryhub
+rm -rf out/test
 mkdir -p out/test
-javac -d out/test src/main/java/app/steklo/batteryhub/Rules.java tests/RulesTest.java
-java -cp out/test app.steklo.batteryhub.RulesTest
-javac -d out/test src/main/java/app/steklo/batteryhub/Packet.java src/main/java/app/steklo/batteryhub/P4.java tests/PacketTest.java
-java -cp out/test app.steklo.batteryhub.PacketTest
+javac -encoding UTF-8 -d out/test $j/{Rules,Polls,Links,Show,Packet,P4}.java tests/*.java
+for t in RulesTest PacketTest StateTest; do java -cp out/test app.steklo.batteryhub.$t; done

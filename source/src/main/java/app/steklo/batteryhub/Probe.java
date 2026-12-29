@@ -2,32 +2,45 @@ package app.steklo.batteryhub;
 import android.bluetooth.*;
 import android.bluetooth.le.*;
 import android.os.ParcelUuid;
+import android.os.SystemClock;
 import java.util.*;
+
+/** Один запрос заряда: поиск сигнала, GATT, чтение. Настройки аксессуара не меняются. */
 final class Probe extends BluetoothGattCallback {
  final Hub hub;
  final BluetoothDevice original;
  final String id;
  final int mode;
+ final boolean manual;
  final P4 p4=new P4();
+ private final Object token=new Object();
+ private BluetoothGatt current;
+ private BluetoothLeScanner scanner;
+ private BluetoothGattCharacteristic send;
+ private boolean jbl, waitingJbl;
+ private int received;
+ private String target="", jblError="";
+ private final Map<String,BluetoothDevice> hits=new HashMap<>();
+ private final Map<String,Integer> apple=new HashMap<>();
 
- final Packet decoder=new Packet();
- BluetoothGatt current;
- BluetoothLeScanner scanner;
- BluetoothGattCharacteristic send;
- boolean triedJbl;
- String phase;
- final Map<String,BluetoothDevice> hits=new HashMap<>();
- int apple=-1;
- static int kind(Hub h,String id){
-  String s=h.p.getString("name"+id,"").toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
+ static int byName(String name){
+  String s=name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
   return s.contains("jblgo5")?1:s.contains("airpodsmax")?2:0;
  }
- Probe(Hub h,BluetoothDevice d){hub=h;original=d;id=d.getAddress();mode=kind(h,id);}
- void stage(String s){phase=s;hub.log(s);hub.status=hub.name(id)+" · "+s;hub.changed();}
+ /** Модель запоминается, поэтому переименование аксессуара её не сбивает. */
+ static int kind(Hub h,String id){return h.p.getInt("kind"+id,byName(h.p.getString("name"+id,"")));}
+
+ Probe(Hub h,BluetoothDevice d,boolean manual){hub=h;original=d;id=d.getAddress();mode=kind(h,id);this.manual=manual;}
+
+ private void later(Runnable r,long ms){hub.h.postAtTime(r,token,SystemClock.uptimeMillis()+ms);}
+ private boolean alive(){return hub.active==this;}
+ private String thing(){return mode==1?"Колонка":mode==2?"Наушники":"Устройство";}
+
  void start(){
-  hub.log("START mode="+mode+" scan="+hub.canScan());
-  if(mode==0||!hub.canScan()){connect(original);return;}
-  stage(mode==1?"Поиск JBL Go 5 · 6 с":"Поиск AirPods Max · 6 с");
+  hub.log("START mode="+mode+" manual="+manual+" scan="+hub.canScan());
+  hub.changed();
+  if(mode==0||mode==1&&!hub.canScan()){connect(original);return;}
+  if(!hub.canScan()){fail("Для AirPods Max нужен доступ к поиску устройств рядом.");return;}
   try{
    scanner=hub.adapter().getBluetoothLeScanner();
    List<ScanFilter> filters=new ArrayList<>();
@@ -36,113 +49,155 @@ final class Probe extends BluetoothGattCallback {
     filters.add(new ScanFilter.Builder().setManufacturerData(87,new byte[]{104,33}).build());
    }else filters.add(new ScanFilter.Builder().setManufacturerData(76,new byte[]{7,25}).build());
    scanner.startScan(filters,new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),callback);
-   hub.h.postDelayed(this::select,6000);
-  }catch(Exception e){hub.log("scan "+e.getClass().getSimpleName());stopScan();connect(original);}
- }
- final ScanCallback callback=new ScanCallback(){
-  public void onScanFailed(int code){hub.h.post(()->{if(scanner!=null){hub.log("scan error="+code);select();}});}
-  public void onScanResult(int type,ScanResult result){
-   hub.h.post(()->{
-    if(scanner==null||hub.active!=Probe.this)return;
-    ScanRecord r=result.getScanRecord();if(r==null)return;
-    if(mode==1){
-     if(!Packet.go(r.getServiceData(new ParcelUuid(Hub.uuid("fddf"))))&&!Packet.go(r.getManufacturerSpecificData(87)))return;
-    }else{
-     int v=Packet.max(r.getManufacturerSpecificData(76));if(v<0)return;apple=v;
-    }
-    hits.put(result.getDevice().getAddress(),result.getDevice());
-   });
+   later(this::select,6000);
+  }catch(Exception e){
+   hub.log("scan "+e.getClass().getSimpleName());stopScan();
+   if(mode==1)connect(original);else fail("Не удалось начать поиск наушников.");
   }
+ }
+ private final ScanCallback callback=new ScanCallback(){
+  public void onScanFailed(int code){hub.h.post(()->{if(scanner!=null){hub.log("scan error="+code);select();}});}
+  public void onScanResult(int type,ScanResult result){hub.h.post(()->{
+   if(scanner==null||!alive())return;
+   ScanRecord r=result.getScanRecord();if(r==null)return;
+   String address=result.getDevice().getAddress();
+   if(mode==1){
+    if(!Packet.go(r.getServiceData(new ParcelUuid(Hub.uuid("fddf"))))&&!Packet.go(r.getManufacturerSpecificData(87)))return;
+   }else{
+    int v=Packet.max(r.getManufacturerSpecificData(76));if(v<0)return;
+    apple.put(address,v);
+   }
+   hits.put(address,result.getDevice());
+  });}
  };
- void stopScan(){try{if(scanner!=null)scanner.stopScan(callback);}catch(Exception ignored){}scanner=null;}
- void select(){
-  if(hub.active!=this||scanner==null)return;stopScan();hub.log("BLE candidates="+hits.size());
-  if(hits.size()>1){done("Несколько устройств рядом. Оставьте одно и повторите",-1);return;}
-  if(mode==2&&apple>=0&&hub.live.contains(id)){done("Apple BLE ≈",apple);return;}
-  connect(hits.isEmpty()?original:hits.values().iterator().next());
+ private void stopScan(){try{if(scanner!=null)scanner.stopScan(callback);}catch(Exception ignored){}scanner=null;}
+ private String bound(){return hub.p.getString("bind"+id,"");}
+ private void select(){
+  if(!alive()||scanner==null)return;
+  stopScan();hub.log("BLE candidates="+hits.size());
+  BluetoothDevice pick=hits.get(id);
+  if(pick==null)pick=hits.get(bound());
+  if(pick==null&&hits.size()>1){
+   fail(mode==1?"Рядом несколько колонок Go 5, не могу понять, чей это заряд. Выключите вторую и повторите.":"Рядом несколько AirPods Max, не могу понять, чей это заряд. Уберите вторые и повторите.");
+   return;
+  }
+  if(pick==null&&hits.size()==1)pick=hits.values().iterator().next();
+  if(mode==2){
+   if(pick==null)fail("Наушники не передают заряд. Поднесите их к телефону и повторите.");
+   else if(!hub.links.on(id))fail("Подключите наушники к телефону и повторите.");
+   else{target=pick.getAddress();success(Rules.APPLE,apple.get(target));}
+   return;
+  }
+  connect(pick==null?original:pick);
  }
- void connect(BluetoothDevice d){
-  stage("Подключение GATT");
+ private void connect(BluetoothDevice d){
+  target=d.getAddress();
   try{
+   hub.owns(target,true);
    current=d.connectGatt(hub.c,false,this,BluetoothDevice.TRANSPORT_LE);
-   if(current==null){done("GATT недоступен",-1);return;}
-   hub.h.postDelayed(()->{if(hub.active==this)done("Тайм-аут · "+phase,-1);},15000);
-  }catch(Exception e){done("GATT "+e.getClass().getSimpleName(),-1);}
+   if(current==null){fail("Канал для чтения заряда недоступен.");return;}
+   later(()->fail(thing()+" не ответил"+(mode==1?"а":mode==2?"и":"о")+"."),15000);
+  }catch(Exception e){hub.log("GATT "+e.getClass().getSimpleName());fail("Не удалось открыть канал для чтения заряда.");}
  }
- void done(String s,int v){
-  if(hub.active!=this)return;
 
-  stopScan();hub.active=null;
-  if(current!=null)try{current.close();}catch(Exception ignored){}
-  if(v>=0){hub.save(id,v);hub.p.edit().putString("source"+id,s).apply();}
-  hub.log("END "+s+" value="+v+" frames="+decoder.frames);
-  hub.status=hub.name(id)+" · "+s+(v>=0?" "+v+"%":"");
-  hub.changed();hub.h.postDelayed(hub::auto,800);
+ // Завершение
+ private void close(){
+  hub.h.removeCallbacksAndMessages(token);stopScan();
+  if(current!=null){try{current.close();}catch(Exception ignored){}current=null;hub.owns(target,false);}
+  else if(!target.isEmpty())hub.owns(target,false);
  }
- void run(BluetoothGatt g,Runnable r){hub.h.post(()->{
-  if(hub.active!=this||current!=g)return;
-  try{r.run();}catch(Exception e){done(phase+" · "+e.getClass().getSimpleName(),-1);}
+ private void success(String source,int v){
+  if(!alive())return;
+  close();
+  boolean same=target.equals(id),confirmed=!bound().isEmpty();
+  int verdict=Rules.bind(same,confirmed,target.equals(bound()),hub.value(id),hub.age(id),v);
+  hub.log("END "+source+" value="+v+" same="+same+" confirmed="+confirmed+" ask="+(verdict==Rules.ASK));
+  if(verdict==Rules.ASK)hub.guesses.put(id,new Hub.Guess(v,source,target));
+  else hub.record(id,v,source);
+  hub.finished(this,true);
+ }
+ private void fail(String text){
+  if(!alive())return;
+  close();hub.log("FAIL "+text);hub.fail(id,text,manual);hub.finished(this,false);
+ }
+ /** Связь пропала или приложение закрыто: ни результата, ни ошибки. */
+ void cancel(){
+  if(!alive())return;
+  close();hub.log("CANCEL");hub.finished(this,false);
+ }
+
+ private void run(BluetoothGatt g,Runnable r){hub.h.post(()->{
+  if(!alive()||current!=g)return;
+  try{r.run();}catch(Exception e){hub.log("error "+e.getClass().getSimpleName());fail("Чтение заряда прервано.");}
  });}
  public void onConnectionStateChange(BluetoothGatt g,int s,int state){run(g,()->{
   hub.log("connection="+state+" status="+s);
-  if(s!=0||state==0){done("Соединение GATT прервано · "+s,-1);return;}
-  if(state==2){stage("Поиск сервисов");if(!g.discoverServices())done("Поиск сервисов отклонён",-1);}
+  if(s!=0||state==0){fail(thing()+" не ответил"+(mode==1?"а":mode==2?"и":"о")+".");return;}
+  if(state==2&&!g.discoverServices())fail("Список сервисов недоступен.");
  });}
  static UUID jbl(int n){return UUID.fromString("65786365-6c70-6f69-6e74-2e636f6d000"+n);}
  public void onServicesDiscovered(BluetoothGatt g,int s){run(g,()->{
-  if(s!=0){done("Ошибка списка сервисов · "+s,-1);return;}
-  StringBuilder b=new StringBuilder();
-  for(BluetoothGattService service:g.getServices()){
-   b.append("\nService ").append(service.getUuid());
-   for(BluetoothGattCharacteristic ch:service.getCharacteristics())b.append("\n  ").append(ch.getUuid()).append(" props=").append(ch.getProperties());
+  if(s!=0){hub.log("services status="+s);fail("Список сервисов недоступен.");return;}
+  if(hub.listed.add(id)){
+   StringBuilder b=new StringBuilder("services");
+   for(BluetoothGattService service:g.getServices()){
+    b.append("\n  ").append(service.getUuid());
+    for(BluetoothGattCharacteristic ch:service.getCharacteristics())b.append("\n    ").append(ch.getUuid()).append(" props=").append(ch.getProperties());
+   }
+   hub.log(b.toString());
   }
-  hub.log(b.toString());
   BluetoothGattService svc=g.getService(jbl(0));
-  if(mode==1&&svc!=null){
+  if(mode!=2&&svc!=null){
    BluetoothGattCharacteristic rx=svc.getCharacteristic(jbl(1));send=svc.getCharacteristic(jbl(2));
    BluetoothGattDescriptor desc=rx==null?null:rx.getDescriptor(Hub.uuid("2902"));
    if(desc!=null&&send!=null&&g.setCharacteristicNotification(rx,true)){
-    stage("Подписка JBL");
     byte[] val=(rx.getProperties()&16)!=0?BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE:BluetoothGattDescriptor.ENABLE_INDICATION_VALUE;
     if(g.writeDescriptor(desc,val)==0)return;
    }
-   hub.log("JBL subscription unavailable");
-  }else if(mode==1)hub.log("JBL service missing");
+   jblError="Колонка не разрешила чтение заряда.";hub.log("JBL subscription unavailable");
+  }else if(mode==1){jblError="У колонки не найден сервис JBL.";hub.log("JBL service missing");}
   standard();
  });}
- void standard(){
-  stage("Стандартный BLE");
+ private void standard(){
+  waitingJbl=false;
   BluetoothGattService svc=current.getService(Hub.uuid("180f"));
-  if(svc==null){done(triedJbl?"JBL · заряд не подтверждён, сохраните TXT":"Нет сервиса 180F · сохраните отчёт",-1);return;}
-  BluetoothGattCharacteristic ch=svc.getCharacteristic(Hub.uuid("2a19"));
-  if(ch==null)done("Нет характеристики 2A19",-1);
-  else if(!current.readCharacteristic(ch))done("Чтение 2A19 отклонено",-1);
+  BluetoothGattCharacteristic ch=svc==null?null:svc.getCharacteristic(Hub.uuid("2a19"));
+  if(ch==null){
+   if(mode==0&&!jbl)hub.p.edit().putInt("ble"+id,0).apply();
+   fail(jblError.isEmpty()?"Устройство не передаёт заряд по BLE.":jblError);
+  }else if(!current.readCharacteristic(ch))fail("Чтение заряда отклонено.");
  }
+ private int writeType(){return (send.getProperties()&4)!=0?1:2;}
  public void onDescriptorWrite(BluetoothGatt g,BluetoothGattDescriptor d,int s){run(g,()->{
   hub.log("CCCD status="+s);
-  if(s!=0){standard();return;}
-  stage("Запрос батареи JBL");triedJbl=true;
-  int result=g.writeCharacteristic(send,P4.read(13),(send.getProperties()&4)!=0?1:2);
-  hub.log("P4 GET 13");
-  hub.h.postDelayed(()->run(g,()->{
-   if(phase.equals("Запрос батареи JBL"))hub.log("P4 GET 4 status="+g.writeCharacteristic(send,P4.read(4),(send.getProperties()&4)!=0?1:2));
-  }),2000);
-  hub.log("JBL request status="+result);
-  if(result!=0){standard();return;}
-  hub.h.postDelayed(()->{if(hub.active==this&&phase.equals("Запрос батареи JBL")){hub.log("JBL no battery token");standard();}},5500);
+  if(s!=0){jblError="Колонка не разрешила чтение заряда.";standard();return;}
+  jbl=true;waitingJbl=true;
+  int result=g.writeCharacteristic(send,P4.read(13),writeType());
+  hub.log("P4 GET 13 status="+result);
+  if(result!=0){jblError="Колонка отклонила запрос.";standard();return;}
+  later(()->{if(waitingJbl)hub.log("P4 GET 4 status="+g.writeCharacteristic(send,P4.read(4),writeType()));},2000);
+  later(()->{if(waitingJbl){jblError=silence();hub.log("JBL "+jblError);standard();}},5500);
  });}
+ /** Почему фирменный канал не дал процент. */
+ private String silence(){
+  if(received==0)return "Колонка не ответила.";
+  if(p4.level>=0)return "Модель колонки не подтверждена, заряд не записан.";
+  return p4.go5?"Колонка не сообщила заряд.":"Формат ответа колонки не поддерживается. Сохраните диагностику.";
+ }
  public void onCharacteristicWrite(BluetoothGatt g,BluetoothGattCharacteristic ch,int s){run(g,()->hub.log("write status="+s));}
- public void onCharacteristicChanged(BluetoothGatt g,BluetoothGattCharacteristic ch,byte[] b){run(g,()->{
-  if(!triedJbl||!ch.getUuid().equals(jbl(1)))return;
-  int candidate=p4.accept(b);
-  hub.log("RX "+p4.detail);
-  if(candidate>=0){done("JBL Go 5",candidate);return;}
-  if(P4.header(b))return;
-  int v=decoder.add(b);hub.log("JBL bytes="+b.length+" frames="+decoder.frames);
-  if(v>=0)done("JBL",v);
- });}
+ public void onCharacteristicChanged(BluetoothGatt g,BluetoothGattCharacteristic ch,byte[] value){
+  byte[] b=value.clone();
+  run(g,()->{
+   if(!waitingJbl||!ch.getUuid().equals(jbl(1)))return;
+   received++;
+   int v=p4.accept(b);
+   hub.log("RX "+p4.detail);
+   if(v>=0){hub.p.edit().putInt("kind"+id,1).apply();success(Rules.JBL,v);}
+  });
+ }
  public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic ch,byte[] b,int s){run(g,()->{
   int v=s==0&&b.length==1?b[0]&255:255;
-  if(v<=100)done("BLE",v);else done("Ошибка 2A19 · "+s,-1);
+  if(v<=100){if(mode==0)hub.p.edit().putInt("ble"+id,1).apply();success(Rules.BLE,v);}
+  else{hub.log("2A19 status="+s+" bytes="+b.length);fail("Устройство вернуло некорректный заряд.");}
  });}
 }
