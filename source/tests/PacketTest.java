@@ -42,6 +42,11 @@ class PacketTest {
   check(0,P4.written(b(0,221,2,0,1,0,2,0,0,0)));check(3,P4.written(b(0,221,2,0,1,0,2,0,3,0)));check(-1,P4.written(b(0,221,1,0,1,0,2,0,0,0)));
   byte[] eq=new byte[141];eq[0]=(byte)0x82;eq[140]=7;byte[] w=P4.style(eq);check(153,w.length);same(b(0,221,2,0,1,0,0x91,0,0x7f,14,0x8d,0,0x82),java.util.Arrays.copyOf(w,13));check(7,w[152]);
   eq[0]=(byte)0x81;for(byte[] bad:new byte[][]{eq,new byte[140],null})try{P4.style(bad);throw new AssertionError("allowed");}catch(IllegalArgumentException e){n++;}
+  // AirPods: цельные наушники, зарядка, чужие и повреждённые пакеты
+  Aap m=new Aap();check(1,m.accept(b(4,0,4,0,4,0,1,1,1,84,2,1))?1:0);check(84,m.level);check(0,m.charging?1:0);
+  check(1,m.accept(b(4,0,4,0,4,0,1,1,1,85,1,1))?1:0);check(85,m.level);check(1,m.charging?1:0);
+  for(byte[] bad:new byte[][]{{},b(4,0,4,0),b(4,0,4,0,4,0),b(4,0,4,0,4,0,1,1,1,84,2),b(4,0,4,0,9,0,1,1,1,84,2,1),b(4,0,4,0,4,0,1,1,1,101,2,1),b(4,0,4,0,4,0,1,1,1,84,4,1),b(4,0,4,0,4,0,2,4,1,84,2,1,2,1,83,2,1)})check(0,new Aap().accept(bad)?1:0);
+  check(0x1d,Aap.code(b(4,0,4,0,0x1d,0,1)));
   System.out.println(n+" packet checks passed");
  }
 }

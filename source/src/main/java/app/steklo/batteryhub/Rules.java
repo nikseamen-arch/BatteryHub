@@ -2,7 +2,7 @@ package app.steklo.batteryhub;
 
 /** Пороги, источники и доверие к показаниям. */
 class Rules {
- static final String JBL="JBL Go 5", BLE="BLE", ANDROID="Android", APPLE="Apple BLE ≈";
+ static final String JBL="JBL Go 5", BLE="BLE", ANDROID="Android", APPLE="Apple BLE ≈", AIRPODS="AirPods";
 
  static int cross(int old,int v){
   for(int t:new int[]{5,10,20})if(old>t&&v<=t)return t;

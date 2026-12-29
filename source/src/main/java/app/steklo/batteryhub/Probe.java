@@ -22,6 +22,7 @@ final class Probe extends BluetoothGattCallback {
  private String target="", jblError="";
  private final Map<String,BluetoothDevice> hits=new HashMap<>();
  private final Map<String,Integer> apple=new HashMap<>();
+ private final Set<String> others=new HashSet<>();
  private final Map<String,long[]> seen=new HashMap<>();
 
  static int byName(String name){
@@ -37,10 +38,28 @@ final class Probe extends BluetoothGattCallback {
  private boolean alive(){return hub.active==this;}
  private String thing(){return mode==1?"Колонка":mode==2?"Наушники":"Устройство";}
 
+ /** Прямой канал AirPods: точный процент и зарядка. Не вышло — ищем их сигнал в эфире. */
+ private Pipe pipe;
+ private boolean piped;
+ private void airpods(){
+  piped=true;Aap aap=new Aap();
+  pipe=new Pipe(m->hub.h.post(()->hub.log(m)),b->hub.h.post(()->{
+   if(!alive()||pipe==null)return;
+   boolean ok=aap.accept(b);hub.log("AAP "+aap.detail);
+   if(ok){target=id;success(Rules.AIRPODS,aap.level,aap.charging);}
+  }),()->hub.h.post(this::air));
+  pipe.start(hub,original);later(()->{if(pipe!=null)pipe.again();},4500);later(this::air,9000);
+ }
+ private void air(){
+  if(!alive()||pipe==null)return;
+  hub.log("AAP no battery, scanning");hub.h.removeCallbacksAndMessages(token);pipe.stop();pipe=null;start();
+ }
+
  void start(){
   hub.log("START mode="+mode+" manual="+manual+" scan="+hub.canScan());
   hub.changed();
   if(mode==0||mode==1&&!hub.canScan()){connect(original);return;}
+  if(mode==2&&Pipe.supported()&&!piped&&hub.links.on(id)){airpods();return;}
   if(!hub.canScan()){fail("Для AirPods Max нужен доступ к поиску устройств рядом.");return;}
   try{
    scanner=hub.adapter().getBluetoothLeScanner();
@@ -48,7 +67,7 @@ final class Probe extends BluetoothGattCallback {
    if(mode==1){
     filters.add(new ScanFilter.Builder().setServiceData(new ParcelUuid(Hub.uuid("fddf")),new byte[]{104,33}).build());
     filters.add(new ScanFilter.Builder().setManufacturerData(87,new byte[]{104,33}).build());
-   }else filters.add(new ScanFilter.Builder().setManufacturerData(76,new byte[]{7,25}).build());
+   }else filters.add(new ScanFilter.Builder().setManufacturerData(76,new byte[]{7}).build());
    scanner.startScan(filters,new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),callback);
    later(this::select,6000);
   }catch(Exception e){
@@ -65,7 +84,10 @@ final class Probe extends BluetoothGattCallback {
    if(mode==1){
     if(!Packet.go(r.getServiceData(new ParcelUuid(Hub.uuid("fddf"))))&&!Packet.go(r.getManufacturerSpecificData(87)))return;
    }else{
-    int v=Packet.max(r.getManufacturerSpecificData(76));if(v<0)return;
+    byte[] raw=r.getManufacturerSpecificData(76);int v=Packet.max(raw);
+    // Только служебные байты: модель и состояние, без зашифрованной части
+    if(raw!=null&&!apple.containsKey(address)&&others.add(address)&&others.size()<=8){StringBuilder s=new StringBuilder("Apple bytes="+raw.length+" rssi="+result.getRssi()+" |");for(int i=0;i<Math.min(9,raw.length);i++)s.append(String.format(" %02x",raw[i]));hub.log(s.toString());}
+    if(v<0)return;
     if(apple.put(address,v)==null){byte[] b=r.getManufacturerSpecificData(76);hub.log("Apple battery="+Integer.toHexString(b[6]&255)+" status="+Integer.toHexString(b[7]&255));}
    }
    hits.put(address,result.getDevice());
@@ -117,9 +139,9 @@ final class Probe extends BluetoothGattCallback {
 
  // Завершение
  private void close(){
-  hub.h.removeCallbacksAndMessages(token);stopScan();
+  hub.h.removeCallbacksAndMessages(token);stopScan();if(pipe!=null){pipe.stop();pipe=null;}
   if(current!=null){try{current.close();}catch(Exception ignored){}current=null;hub.owns(target,false);}
-  else if(!target.isEmpty())hub.owns(target,false);
+  else if(!target.isEmpty()&&mode!=2)hub.owns(target,false);
  }
  private void success(String source,int v){success(source,v,false);}
  private void success(String source,int v,boolean charging){

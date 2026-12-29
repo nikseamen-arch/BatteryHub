@@ -7,7 +7,7 @@ import static android.bluetooth.BluetoothDevice.*;
 
 /** Состояние процесса: устройства, связь, замеры, очередь запросов. Работает в главном потоке. */
 class Hub extends BroadcastReceiver {
- static final String VERSION="1.2.0";
+ static final String VERSION="1.3.0";
  static final String LEVEL="android.bluetooth.device.action.BATTERY_LEVEL_CHANGED";
  static final String PHONE="phone";
  static Hub instance;
@@ -285,7 +285,7 @@ class Hub extends BroadcastReceiver {
  }
  /** Фоном опрашиваются только модели и сервисы, у которых заряд действительно читается. */
  boolean pollable(String id){
-  if(Probe.kind(this,id)!=0)return canScan();
+  if(Probe.kind(this,id)!=0)return canScan()||Probe.kind(this,id)==2&&Pipe.supported();
   int ble=p.getInt("ble"+id,-1);
   if(ble>=0)return ble==1;
   BluetoothDevice d=devices.get(id);

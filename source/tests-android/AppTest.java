@@ -291,4 +291,36 @@ public class AppTest {
   shadowOf(app).denyPermissions("android.permission.BLUETOOTH_CONNECT","android.permission.BLUETOOTH_SCAN");
   Main m=Robolectric.buildActivity(Main.class).setup().get();idle(5000);assertTrue(all(m.page).contains("Нужен доступ"));
  }
+ /** Поддельные AirPods Max: отвечают зарядом на приветствие и просьбу. */
+ static class Pods implements Pipe.Link{
+  final java.util.concurrent.BlockingQueue<byte[]> q=new java.util.concurrent.LinkedBlockingQueue<>();final List<byte[]> got=Collections.synchronizedList(new ArrayList<>());
+  volatile boolean closed;boolean refuse,silent;int level=84,status=2;
+  public void connect()throws java.io.IOException{if(refuse)throw new java.io.IOException("refused 11:22:33:44:55:66");}
+  public java.io.InputStream in(){return new java.io.InputStream(){public int read(){return -1;}public int read(byte[] b,int o,int n)throws java.io.IOException{try{byte[] x=q.take();if(x.length==0)throw new java.io.IOException("closed");System.arraycopy(x,0,b,o,x.length);return x.length;}catch(InterruptedException e){return -1;}}};}
+  public java.io.OutputStream out(){return new java.io.OutputStream(){public void write(int x){}public void write(byte[] b){got.add(b);if(b==Aap.LISTEN&&!silent){q.add(b(4,0,4,0,0x1d,0,9,9));q.add(b(4,0,4,0,4,0,1,1,1,level,status,1));}}};}
+  public void close(){closed=true;q.add(new byte[0]);}
+ }
+ void real(int ms)throws Exception{for(int i=0;i<ms;i+=50){Thread.sleep(50);idle(50);}}
+ @Test public void airpodsPipe()throws Exception{
+  BluetoothDevice d=dev(MAX,"AirPods Max (Nikita) - Find My");bond(d);shadowOf(d).setConnected(true);
+  Pods[] pods={new Pods()};int[] opens={0};Pipe.opener=(x,y)->{opens[0]++;return pods[0];};
+  try{
+   Main m=open();idle(2000);real(800);
+   assertEquals(hub.p.getString("report",""),84,hub.value(MAX));assertEquals("84%",hub.level(MAX));assertFalse(hub.charging(MAX));assertTrue(pods[0].closed);assertNull(hub.active);assertEquals(2,pods[0].got.size());assertNull(hub.guess(MAX));
+   // Зарядка
+   pods[0]=new Pods();pods[0].level=85;pods[0].status=1;hub.ask(MAX);real(800);assertEquals(85,hub.value(MAX));assertTrue(hub.charging(MAX));
+   // Отказ: ищем в эфире, адрес в журнал не попадает
+   pods[0]=new Pods();pods[0].refuse=true;hub.ask(MAX);real(500);idle(8000);String log=hub.p.getString("report","");
+   assertTrue(log,log.contains("AAP no battery, scanning"));assertTrue(log.contains("Наушники не передают"));assertFalse(log.contains("22:33"));assertNull(hub.active);assertEquals(85,hub.value(MAX));
+   // Молчание: повтор просьбы и выход
+   pods[0]=new Pods();pods[0].silent=true;hub.ask(MAX);real(500);idle(4500);real(300);assertEquals(3,pods[0].got.size());idle(5000);idle(8000);assertTrue(pods[0].closed);assertNull(hub.active);
+   // Отключение во время запроса
+   pods[0]=new Pods();pods[0].silent=true;hub.ask(MAX);real(300);hub.active.cancel();real(200);assertTrue(pods[0].closed);assertNull(hub.active);
+   assertEquals(5,opens[0]);
+  }finally{Pipe.opener=null;}
+ }
+ @Test public void pipeForms(){
+  BluetoothDevice d=dev(MAX,"AirPods Max");assertTrue(Pipe.fits(new Class<?>[]{BluetoothDevice.class,int.class,boolean.class},new Object[]{d,3,true}));
+  assertFalse(Pipe.fits(new Class<?>[]{BluetoothDevice.class,int.class,boolean.class},new Object[]{d,true,3}));assertFalse(Pipe.supported());
+ }
 }
