@@ -1,0 +1,14 @@
+signing/
+*.p12
+*.jks
+*.keystore
+*.pem
+password*.txt
+out/
+build/
+.gradle/
+local.properties
+*.apk
+*.zip
+.idea/
+.DS_Store

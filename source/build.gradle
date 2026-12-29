@@ -1,0 +1,7 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+ namespace 'app.steklo.batteryhub'
+ compileSdk 34
+ defaultConfig { applicationId 'app.steklo.batteryhub'; minSdk 34; targetSdk 34; versionCode 4; versionName '1.1.2' }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
