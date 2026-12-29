@@ -15,6 +15,10 @@ final class Listen extends BluetoothGattCallback {
  private final List<BluetoothDevice> queue=new ArrayList<>();
  private BluetoothGatt gatt;private BluetoothLeScanner scanner;private int tries;
  private boolean found,begun;
+ /** Поля эквалайзера колонка сама не сообщает: читаем их по кругу, в отчёт попадают только изменения. */
+ private static final int[] WATCH={0x0e01,0x0e02};
+ private int turn;
+ private final Map<String,String> last=new HashMap<>();
  String state="Подключаюсь…";
 
  private Listen(Hub hub){this.hub=hub;}
@@ -92,7 +96,7 @@ final class Listen extends BluetoothGattCallback {
   BluetoothGattCharacteristic c=subscribe.poll();
   if(c==null){
    // Только чтение: заряд, модель, эквалайзер, сигналы, Auracast. Номера из открытых описаний протокола
-   Collections.addAll(ask,13,4,0x0e01,0x0c40,0x2004);state("Слушаю колонку. Перейдите в приложение JBL.");question(g);return;
+   last.clear();Collections.addAll(ask,13,4,0x0d00,0x0d40,0x0e01,0x0e02,0x0c40,0x2004);state("Слушаю колонку. Перейдите в приложение JBL.");question(g);return;
   }
   BluetoothGattDescriptor d=c.getDescriptor(Hub.uuid("2902"));
   boolean ok=g.setCharacteristicNotification(c,true)&&d!=null&&g.writeDescriptor(d,(c.getProperties()&16)!=0?BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE:BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)==0;
@@ -102,17 +106,20 @@ final class Listen extends BluetoothGattCallback {
  private static String channel(BluetoothGattCharacteristic c){return c.getService().getUuid().toString().contains("636f6d")?"com":"cnl";}
  public void onDescriptorWrite(BluetoothGatt g,BluetoothGattDescriptor d,int s){run(g,()->{line("ready status="+s);next(g);});}
  private void question(BluetoothGatt g){
-  Integer key=ask.poll();if(key==null)return;
+  Integer first=ask.poll();boolean loop=first==null;int key=loop?WATCH[turn++%WATCH.length]:first;
   BluetoothGattService v=g.getService(Probe.jbl(0));BluetoothGattCharacteristic c=v==null?null:v.getCharacteristic(Probe.jbl(2));
-  if(c!=null)line(String.format("GET %04x status=%d",key,g.writeCharacteristic(c,new byte[]{0,(byte)221,1,0,1,0,2,0,(byte)(key&255),(byte)(key>>8)},(c.getProperties()&4)!=0?1:2)));
-  h.postDelayed(()->run(g,()->question(g)),900);
+  if(c!=null){int rc=g.writeCharacteristic(c,new byte[]{0,(byte)221,1,0,1,0,2,0,(byte)(key&255),(byte)(key>>8)},(c.getProperties()&4)!=0?1:2);if(!loop||rc!=0)line(String.format("GET %04x status=%d",key,rc));}
+  h.postDelayed(()->run(g,()->question(g)),loop?1500:900);
  }
  public void onCharacteristicChanged(BluetoothGatt g,BluetoothGattCharacteristic c,byte[] value){
   byte[] b=value.clone();String from=channel(c);
   run(g,()->{
    frames++;List<byte[]> macs=new ArrayList<>();macs.add(mac(g.getDevice().getAddress()));
    for(String id:hub.devices.keySet())macs.add(mac(id));
-   line(from+" "+Frames.text(b,macs.toArray(new byte[0][])));
+   String text=Frames.text(b,macs.toArray(new byte[0][]));
+   // Повторный одинаковый ответ на чтение не пишем
+   if(text.startsWith("cmd=1 ")){int bar=text.indexOf('(');String k=bar<0?text.substring(0,Math.min(24,text.length())):text.substring(0,bar);if(text.equals(last.put(k,text)))return;}
+   line(from+" "+text);
    if(frames%5==1)hub.changed();
   });
  }
