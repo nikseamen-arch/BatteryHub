@@ -20,36 +20,59 @@ class Pipe {
  private volatile boolean done;
  Pipe(Consumer<String> log,Consumer<byte[]> packet,Runnable closed){this.log=log;this.packet=packet;this.closed=closed;}
 
+ /** Заход: одно приветствие и терпеливое ожидание. Второе приветствие в том же канале наушники отвергают с кодом 85. */
+ private static final int[] PATIENCE={4000,8000};
+ private boolean answered,refused;
  void start(Hub hub,BluetoothDevice d){
   new Thread(()->{
-   try{
-    link=opener!=null?opener.open(hub.adapter(),d):socket(hub,d);
-    if(done){close();return;}
-    link.connect();log.accept("AAP connected");
-    new Thread(this::talk,"aap-out").start();
-    InputStream in=link.in();byte[] b=new byte[4096];
-    for(int n;!done&&(n=in.read(b))>=0;)if(n>0){heard();packet.accept(java.util.Arrays.copyOf(b,n));}
-    if(!done)log.accept("AAP closed by headphones");
-   }catch(Throwable e){
-    // Сообщение ошибки может содержать адрес устройства
-    if(!done)log.accept("AAP "+e.getClass().getSimpleName()+" "+String.valueOf(e.getMessage()).replaceAll("(?i)([0-9a-fx*]{2}:){2,}[0-9a-fx*]{2}","…"));
+   for(int i=0;i<PATIENCE.length&&!done;i++){
+    if(i>0)rest(2500);
+    if(done)break;
+    if(session(hub,d,PATIENCE[i]))break;
    }
    close();if(!done)closed.run();
   },"aap").start();
  }
- private boolean answered;
- private synchronized void heard(){if(!answered){answered=true;log.accept("AAP answered");notifyAll();}}
- private synchronized boolean pause(boolean hello)throws InterruptedException{
-  if(hello){if(!answered&&!done)wait(1000);}else if(!done)wait(2000);
-  return answered;
- }
- /** Приветствие сразу после подключения может потеряться: повторяем до ответа, потом просим заряд. */
- private void talk(){
+ /** true — повторять незачем. */
+ private boolean session(Hub hub,BluetoothDevice d,int patience){
+  synchronized(this){answered=refused=false;}
   try{
-   OutputStream o=link.out();boolean ok=false;int tries=0;
-   while(!done&&!ok&&tries<6){o.write(Aap.HELLO);o.flush();tries++;ok=pause(true);}
-   log.accept("AAP hello x"+tries+" answered="+ok);
-   for(int i=0;!done&&i<3;i++){if(i>0){o.write(Aap.ABILITIES);o.flush();}o.write(Aap.LISTEN);o.flush();pause(false);}
+   Link l=opener!=null?opener.open(hub.adapter(),d):socket(hub,d);link=l;
+   if(done){close();return true;}
+   l.connect();log.accept("AAP connected");
+   new Thread(()->talk(l,patience),"aap-out").start();
+   InputStream in=l.in();byte[] b=new byte[4096];
+   for(int n;!done&&(n=in.read(b))>=0;)if(n>0){byte[] x=java.util.Arrays.copyOf(b,n);heard(x);packet.accept(x);}
+   if(!done)log.accept("AAP closed by headphones");
+  }catch(Throwable e){
+   // Сообщение ошибки может содержать адрес устройства
+   if(!done)log.accept("AAP "+e.getClass().getSimpleName()+" "+String.valueOf(e.getMessage()).replaceAll("(?i)([0-9a-fx*]{2}:){2,}[0-9a-fx*]{2}","…"));
+  }
+  close();
+  synchronized(this){boolean good=answered&&!refused;answered=true;notifyAll();return good;}
+ }
+ private synchronized void heard(byte[] x){
+  int code=Aap.greeting(x);
+  if(code>0)refused=true;
+  if(!answered){answered=true;log.accept("AAP answered greeting="+(code<0?"?":Integer.toHexString(code)));notifyAll();}
+ }
+ private synchronized void rest(long ms){
+  long real=System.nanoTime()+ms*1000000,left;
+  while(!done&&(left=(real-System.nanoTime())/1000000)>0)try{wait(left);}catch(InterruptedException e){return;}
+ }
+ private synchronized boolean waitAnswer(long ms){
+  long real=System.nanoTime()+ms*1000000,left;
+  while(!done&&!answered&&(left=(real-System.nanoTime())/1000000)>0)try{wait(left);}catch(InterruptedException e){return false;}
+  return answered&&!refused;
+ }
+ private void talk(Link l,int patience){
+  try{
+   OutputStream o=l.out();o.write(Aap.HELLO);o.flush();
+   if(!waitAnswer(patience)){if(!done&&l==link){log.accept("AAP no welcome");l.close();}return;}
+   o.write(Aap.ABILITIES);o.flush();rest(300);
+   for(int i=0;!done&&l==link&&i<3;i++){o.write(Aap.LISTEN);o.flush();log.accept("AAP asked");rest(2500);}
+   // Дальше ждать нечего
+   if(!done&&l==link)l.close();
   }catch(Exception e){if(!done)log.accept("AAP write "+e.getClass().getSimpleName());}
  }
  void stop(){done=true;close();synchronized(this){notifyAll();}}

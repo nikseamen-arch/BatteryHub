@@ -22,6 +22,7 @@ final class Probe extends BluetoothGattCallback {
  private String target="", jblError="";
  private final Map<String,BluetoothDevice> hits=new HashMap<>();
  private final Map<String,Integer> apple=new HashMap<>();
+ private int heard;
  private final Set<String> others=new HashSet<>();
  private final Map<String,long[]> seen=new HashMap<>();
 
@@ -51,7 +52,7 @@ final class Probe extends BluetoothGattCallback {
    hub.log("AAP "+aap.detail+extra);
    if(ok){target=id;success(Rules.AIRPODS,aap.level,aap.charging);}
   }),()->hub.h.post(this::air));
-  pipe.start(hub,original);later(this::air,15000);
+  pipe.start(hub,original);later(this::air,28000);
  }
  private void air(){
   if(!alive()||pipe==null)return;
@@ -59,7 +60,7 @@ final class Probe extends BluetoothGattCallback {
  }
 
  void start(){
-  hub.log("START mode="+mode+" manual="+manual+" scan="+hub.canScan());
+  hub.log("START mode="+mode+" manual="+manual+" scan="+hub.canScan()+(mode==2?" system="+hub.system(original,"getBatteryLevel"):""));
   hub.changed();
   if(mode==0||mode==1&&!hub.canScan()){connect(original);return;}
   if(mode==2&&Pipe.supported()&&!piped&&hub.links.on(id)){airpods();return;}
@@ -70,11 +71,8 @@ final class Probe extends BluetoothGattCallback {
    if(mode==1){
     filters.add(new ScanFilter.Builder().setServiceData(new ParcelUuid(Hub.uuid("fddf")),new byte[]{104,33}).build());
     filters.add(new ScanFilter.Builder().setManufacturerData(87,new byte[]{104,33}).build());
-   }else{
-    // Samsung с коротким фильтром не отдаёт пакеты Apple, нужны все 27 байт с маской
-    byte[] want=new byte[27],mask=new byte[27];want[0]=7;want[1]=25;mask[0]=mask[1]=-1;
-    filters.add(new ScanFilter.Builder().setManufacturerData(76,want,mask).build());
    }
+   // Для AirPods фильтра нет: Samsung с фильтром по Apple пакеты не отдаёт. Отбираем сами
    scanner.startScan(filters,new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),callback);
    later(this::select,6000);
   }catch(Exception e){
@@ -86,14 +84,14 @@ final class Probe extends BluetoothGattCallback {
   public void onScanFailed(int code){hub.h.post(()->{if(scanner!=null){hub.log("scan error="+code);select();}});}
   public void onScanResult(int type,ScanResult result){hub.h.post(()->{
    if(scanner==null||!alive())return;
-   ScanRecord r=result.getScanRecord();if(r==null)return;
+   heard++;ScanRecord r=result.getScanRecord();if(r==null)return;
    String address=result.getDevice().getAddress();
    if(mode==1){
     if(!Packet.go(r.getServiceData(new ParcelUuid(Hub.uuid("fddf"))))&&!Packet.go(r.getManufacturerSpecificData(87)))return;
    }else{
     byte[] raw=r.getManufacturerSpecificData(76);int v=Packet.max(raw);
     // Только служебные байты: модель и состояние, без зашифрованной части
-    if(raw!=null&&!apple.containsKey(address)&&others.add(address)&&others.size()<=8){StringBuilder s=new StringBuilder("Apple bytes="+raw.length+" rssi="+result.getRssi()+" |");for(int i=0;i<Math.min(9,raw.length);i++)s.append(String.format(" %02x",raw[i]));hub.log(s.toString());}
+    if(raw!=null&&raw.length>1&&raw[0]==7&&!apple.containsKey(address)&&others.add(address)&&others.size()<=8){StringBuilder s=new StringBuilder("Apple bytes="+raw.length+" rssi="+result.getRssi()+" |");for(int i=0;i<Math.min(9,raw.length);i++)s.append(String.format(" %02x",raw[i]));hub.log(s.toString());}
     if(v<0)return;
     if(apple.put(address,v)==null){byte[] b=r.getManufacturerSpecificData(76);hub.log("Apple battery="+Integer.toHexString(b[6]&255)+" status="+Integer.toHexString(b[7]&255));}
    }
@@ -106,7 +104,7 @@ final class Probe extends BluetoothGattCallback {
  private String bound(){return hub.p.getString("bind"+id,"");}
  private void select(){
   if(!alive()||scanner==null)return;
-  stopScan();hub.log("BLE candidates="+hits.size());
+  stopScan();hub.log("BLE candidates="+hits.size()+" heard="+heard);
   BluetoothDevice pick=hits.get(id);
   long[] known=seen.get(bound());
   // Сверенный сигнал берём, только если он ещё звучит, а не остался от прежнего адреса
