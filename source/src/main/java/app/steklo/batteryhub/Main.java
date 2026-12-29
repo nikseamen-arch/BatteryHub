@@ -106,9 +106,10 @@ public class Main extends Activity {
  }
  protected void onActivityResult(int code,int result,Intent data){
   super.onActivityResult(code,result,data);
-  if(code!=9||result!=RESULT_OK||data==null||data.getData()==null)return;
+  if(code!=9&&code!=10||result!=RESULT_OK||data==null||data.getData()==null)return;
   try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
    String report="Battery Hub "+Hub.VERSION+" / Android "+Build.VERSION.SDK_INT+" / "+Build.MODEL+"\n"+hub.p.getString("report","Нет запросов");
+   if(code==10)report="JBL Go 5 / Android "+Build.VERSION.SDK_INT+"\n"+Listen.out;
    out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
    Toast.makeText(this,"Отчёт сохранён",Toast.LENGTH_SHORT).show();
   }catch(Exception e){Toast.makeText(this,"Не удалось сохранить отчёт",Toast.LENGTH_LONG).show();}
@@ -126,7 +127,7 @@ public class Main extends Activity {
  private String snapshot(){
   StringBuilder b=new StringBuilder().append(tab).append(expanded).append(hub.p.getInt("theme",0)).append(hub.allowed()).append(hub.canScan()).append(hub.enabled()).append(Monitor.self!=null);
   if(tab==1){for(String id:logged())b.append(hub.name(id)).append(hub.p.getString("log"+id,""));return b.toString();}
-  if(tab==2)return b.append(hub.p.getBoolean("showPhone",false)).append(widgets()).toString();
+  if(tab==2)return b.append(hub.p.getBoolean("showPhone",false)).append(widgets()).append(Listen.active==null?"":Listen.active.state).append(Listen.frames).toString();
   List<String> all=new ArrayList<>(hub.present());all.addAll(hub.devices.keySet());all.addAll(hub.past());all.add(Hub.PHONE);
   b.append(hub.visible(Hub.PHONE)).append(hub.p.getBoolean("paired",true));
   for(String id:all)b.append('|').append(hub.name(id)).append(hub.level(id)).append(hub.color(id)).append(status(id)).append(hub.error(id)).append(asked(id)).append(busy(id));
@@ -257,6 +258,13 @@ public class Main extends Activity {
   if(page.getChildCount()==1)text(card(),"Пока нет измерений",16,SOFT);
  }
  void settings(){
+  LinearLayout rec=card();title(rec,"Запись ответов JBL (тест)",18);
+  gap(text(rec,Listen.active!=null?Listen.active.state+" Получено ответов: "+Listen.frames:Monitor.self==null?"Сначала включите мониторинг ниже, иначе Android усыпит запись.":Listen.out.length()>0?"Запись остановлена. Получено ответов: "+Listen.frames:"Откройте Go 5 в приложении JBL, вернитесь сюда и нажмите «Начать».",15,BODY),6);
+  if(Listen.active!=null)button(rec,"Остановить запись",true,Listen::stop);
+  else{
+   if(Monitor.self!=null)button(rec,"Начать запись",true,()->{Listen.start(hub);render();});
+   if(Listen.out.length()>0)button(rec,"Сохранить запись TXT",false,()->startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"JBL-Go5.txt"),10));
+  }
   LinearLayout display=card();title(display,"Отображение",18);
   toggle(display,"Показывать заряд телефона","showPhone");
   toggle(display,"Другие сопряжённые устройства","paired");

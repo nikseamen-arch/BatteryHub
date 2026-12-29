@@ -205,6 +205,7 @@ class Hub extends BroadcastReceiver {
   if(!started){if(profile==BluetoothProfile.LE_AUDIO)links.skip(g,profile);else links.fail(g,profile);}
  }
  void off(){
+  Listen.stop();
   if(active!=null)active.cancel();
   polls.clear();links.clear();since.clear();guesses.clear();h.removeCallbacks(pump);
  }
@@ -218,7 +219,7 @@ class Hub extends BroadcastReceiver {
  /** Экран закрыт и службы нет: фоновой работы не остаётся. */
  void stop(){
   if(ui!=null||Monitor.self!=null||!registered)return;
-  c.unregisterReceiver(this);registered=false;
+  Listen.stop();c.unregisterReceiver(this);registered=false;
   if(active!=null)active.cancel();
   h.removeCallbacks(pump);polls.clear();links.unsure();since.clear();
  }
@@ -293,7 +294,7 @@ class Hub extends BroadcastReceiver {
  }
  private void pump(){
   h.removeCallbacks(pump);
-  if(!registered||active!=null||!enabled())return;
+  if(!registered||active!=null||Listen.active!=null||!enabled())return;
   long now=SystemClock.elapsedRealtime();
   for(String id;(id=polls.next(now,auto()))!=null;){
    BluetoothDevice d=devices.get(id);
