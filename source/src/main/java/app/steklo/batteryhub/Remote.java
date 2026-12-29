@@ -11,6 +11,8 @@ public class Remote extends Screen {
  private static final int[] CODES={0x89,0x88,0x8b,0x8c}, ICONS={R.drawable.fx_bounce,R.drawable.fx_loop,R.drawable.fx_switch,R.drawable.fx_freeze};
  private static final String[] NAMES={"Отскок","Петля","Переключение","Заморозка"};
  private String id,drawn="";
+ /** В отчёте видно, закрыл ли экран жест «Назад». */
+ @Override public void onBackPressed(){hub.log("SCREEN back");super.onBackPressed();}
  private ScrollView scroll;
  private final Runnable ui=this::render;
 
@@ -21,6 +23,7 @@ public class Remote extends Screen {
  }
  public void onStart(){
   super.onStart();if(isFinishing())return;
+  hub.log("SCREEN open");
   hub.ui=ui;hub.listen();
   if(hub.speaker==null||!hub.speaker.id.equals(id)){if(hub.speaker!=null)hub.speaker.close();new Speaker(hub,id).open();}
   render();
@@ -31,65 +34,89 @@ public class Remote extends Screen {
   if(!isChangingConfigurations()&&!record&&hub.speaker!=null)hub.speaker.close();
   if(hub.ui==ui)hub.ui=null;
   if(!isChangingConfigurations())hub.stop();
+  if(hub!=null)hub.log("SCREEN close finishing="+isFinishing()+" rotate="+isChangingConfigurations());
   super.onStop();
  }
  private static int value(Speaker s,int field){Integer v=s.values.get(field);return v==null?-1:v;}
- void render(){
-  Speaker s=hub.speaker;if(isFinishing()||s==null)return;
-  String now=s.state+s.note+s.values+s.start+s.styles+hub.level(id)+hub.color(id)+hub.name(id);
-  if(now.equals(drawn))return;
-  drawn=now;int y=scroll.getScrollY();
+ private int mode=-1;
+ private TextView state,level,eq,undo;private Switch light,boost;private LinearLayout message;private TextView head,body;private Button action;
+ private final View[] effects=new View[4];
+ private final java.util.List<View> controls=new java.util.ArrayList<>();
+ private boolean filling;
+
+ /** Экран строится один раз, дальше меняются только надписи и цвета: ничего не прыгает. */
+ private void build(){
   int side=Math.max(dp(16),(getResources().getDisplayMetrics().widthPixels-dp(600))/2),ground=amoled()?0xff000000:0xff101114;
-  page.removeAllViews();page.setPadding(side,dp(8),side,dp(20));
+  page.setPadding(side,dp(8),side,dp(20));
   getWindow().getDecorView().setBackgroundColor(ground);getWindow().setStatusBarColor(ground);getWindow().setNavigationBarColor(ground);
   LinearLayout top=group(true);page.addView(top);
   ImageView back=icon(R.drawable.ic_back,INK,48);int p=dp(11);back.setPadding(p,p,p,p);back.setContentDescription("Назад");
   back.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),null,round(-1,24)));tap(back,this::finish);top.addView(back);((LinearLayout.LayoutParams)back.getLayoutParams()).leftMargin=-dp(8);
   text(top,"Управление",22,INK).setTypeface(Typeface.DEFAULT_BOLD);
-  LinearLayout head=group(true);page.addView(head,new LinearLayout.LayoutParams(-1,-2));head.addView(picture(id,84,false));
-  LinearLayout words=flex(group(false));head.addView(words);((LinearLayout.LayoutParams)words.getLayoutParams()).setMargins(dp(12),0,dp(12),0);
+  LinearLayout row=group(true);page.addView(row,new LinearLayout.LayoutParams(-1,-2));row.addView(picture(id,84,false));
+  LinearLayout words=flex(group(false));row.addView(words);((LinearLayout.LayoutParams)words.getLayoutParams()).setMargins(dp(12),0,dp(12),0);
   title(words,hub.name(id),20);
-  TextView state=text(words,s.note,14,s.busy()?INK:SOFT);state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  text(head,hub.level(id),26,hub.color(id)).setTypeface(Typeface.DEFAULT_BOLD);
-  if(s.state==Speaker.FAILED){
-   message(s.note,"Проверьте, что Go 5 включена и лежит рядом с телефоном. Если открыто приложение JBL, закройте его.","Повторить",s::connect);return;
-  }
-  if(s.state==Speaker.UNKNOWN){
-   message(s.note,"Настройки меняются только у вашей Go 5. На главном экране ответьте, она ли это.","К вопросу",this::finish);return;
-  }
-  if(s.state==Speaker.READY&&s.refused){LinearLayout l=card();title(l,"Колонка не приняла настройку",18);gap(text(l,"На экране показано то, что стоит на самом деле. Если открыто приложение JBL, закройте его и нажмите ещё раз.",15,BODY),8);}
-  int light=value(s,P4.LIGHT),effect=value(s,P4.EFFECT),boost=value(s,P4.BOOST);
-  LinearLayout box=card();
-  toggle(box,"Подсветка",null,light,light>0,()->s.set(P4.LIGHT,light>0?0:0x80));
+  state=text(words,"",14,SOFT);state.setLines(2);state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  level=text(row,"",26,INK);level.setTypeface(Typeface.DEFAULT_BOLD);
+
+  message=card();head=title(message,"",18);body=text(message,"",15,BODY);gap(body,8);action=(Button)button(message,"",true,()->{});
+  LinearLayout box=card();controls.add(box);
+  light=toggle(box,"Подсветка",null,v->hub.speaker.set(P4.LIGHT,v?0x80:0));
   for(int i=0;i<4;i+=2){
-   LinearLayout row=group(true);box.addView(row,new LinearLayout.LayoutParams(-1,-2));gap(row,i==0?4:8);
+   LinearLayout pair=group(true);box.addView(pair,new LinearLayout.LayoutParams(-1,-2));gap(pair,i==0?4:8);
    for(int k=i;k<i+2;k++){
-    int code=CODES[k];View v=effect(NAMES[k],ICONS[k],light>0&&effect==code);
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(k>i)lp.leftMargin=dp(8);row.addView(v,lp);
-    boolean usable=light>0&&s.state==Speaker.READY;v.setEnabled(usable);v.setAlpha(light>0||s.busy()&&light<0?1:.45f);tap(v,()->s.set(P4.EFFECT,code));
+    int code=CODES[k];effects[k]=effect(NAMES[k],ICONS[k]);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(k>i)lp.leftMargin=dp(8);pair.addView(effects[k],lp);
+    tap(effects[k],()->{if(hub.speaker!=null)hub.speaker.set(P4.EFFECT,code);});
    }
   }
-  toggle(card(),"Playtime Boost","Дольше играет от батареи",boost,boost==1,()->s.set(P4.BOOST,boost==1?0:1));
-  if(getPackageName().endsWith(".debug")){
-   LinearLayout eq=card();title(eq,"Эквалайзер: запись для разбора",18);
-   gap(text(eq,"Сейчас стиль "+(value(s,P4.STYLE)<0?"—":String.format("%02X",value(s,P4.STYLE)))+". Записано стилей: "+s.styles.size()+". "+(Monitor.self==null?"Сначала включите мониторинг в настройках.":"Не закрывая этот экран, перейдите в приложение JBL и нажмите стили по порядку."),14,SOFT),6);
-  }
-  TextView undo=button(page,"Вернуть как было",false,s::undo);undo.setEnabled(s.state==Speaker.READY&&s.changed());undo.setAlpha(undo.isEnabled()?1:.5f);
-  scroll.post(()->scroll.scrollTo(0,y));
+  LinearLayout play=card();controls.add(play);
+  boost=toggle(play,"Playtime Boost","Дольше играет от батареи",v->hub.speaker.set(P4.BOOST,v?1:0));
+  if(getPackageName().endsWith(".debug")){LinearLayout e=card();controls.add(e);title(e,"Эквалайзер: запись для разбора",18);eq=text(e,"",14,SOFT);gap(eq,6);}
+  undo=button(page,"Вернуть как было",false,()->{if(hub.speaker!=null)hub.speaker.undo();});controls.add(undo);
  }
- private void message(String head,String body,String action,Runnable r){LinearLayout l=card();title(l,head,18);gap(text(l,body,15,BODY),8);button(l,action,true,r);}
- private void toggle(LinearLayout box,String name,String hint,int value,boolean on,Runnable r){
+ void render(){
+  Speaker s=hub.speaker;if(isFinishing()||s==null)return;
+  if(state==null)build();
+  String now=s.state+s.note+s.values+s.start+s.styles+hub.level(id)+hub.color(id)+(Monitor.self!=null);
+  if(now.equals(drawn))return;
+  drawn=now;boolean ready=s.state==Speaker.READY;
+  state.setText(s.note);state.setTextColor(s.state==Speaker.READY&&s.refused?0xffff8a8a:s.busy()?INK:SOFT);
+  level.setText(hub.level(id));level.setTextColor(hub.color(id));
+  int m=s.state==Speaker.FAILED?1:s.state==Speaker.UNKNOWN?2:0;
+  if(m!=mode){
+   mode=m;message.setVisibility(m==0?View.GONE:View.VISIBLE);for(View v:controls)v.setVisibility(m==0?View.VISIBLE:View.GONE);
+   if(m==1){action.setText("Повторить");tap(action,s::connect);}
+   if(m==2){body.setText("Настройки меняются только у вашей Go 5. На главном экране ответьте, она ли это.");action.setText("К вопросу");tap(action,this::finish);}
+  }
+  if(m>0)head.setText(s.note);
+  if(m==1)body.setText("Проверьте, что Go 5 включена и лежит рядом с телефоном. Если открыто приложение JBL, закройте его.");
+  int on=value(s,P4.LIGHT),fx=value(s,P4.EFFECT),extra=value(s,P4.BOOST);
+  filling=true;light.setChecked(on>0);boost.setChecked(extra==1);filling=false;
+  light.setEnabled(ready&&on>=0);boost.setEnabled(ready&&extra>=0);
+  for(int k=0;k<4;k++){paint(effects[k],on>0&&fx==CODES[k]);effects[k].setEnabled(ready&&on>0);effects[k].setAlpha(on==0?.45f:1);}
+  if(eq!=null)eq.setText("Сейчас стиль "+(value(s,P4.STYLE)<0?"—":String.format("%02X",value(s,P4.STYLE)))+". Записано стилей: "+s.styles.size()+". "+(Monitor.self==null?"Сначала включите мониторинг в настройках.":"Не закрывая этот экран, перейдите в приложение JBL и нажмите стили по порядку."));
+  undo.setEnabled(ready&&s.changed());undo.setAlpha(undo.isEnabled()?1:.5f);
+ }
+ private interface Change{void to(boolean on);}
+ private Switch toggle(LinearLayout box,String name,String hint,Change c){
   LinearLayout row=group(true);row.setMinimumHeight(dp(48));box.addView(row,new LinearLayout.LayoutParams(-1,-2));
   LinearLayout words=flex(group(false));row.addView(words);title(words,name,18);
   if(hint!=null)text(words,hint,14,SOFT);
-  Switch s=new Switch(this);s.setChecked(on);s.setContentDescription(name);s.setEnabled(value>=0&&hub.speaker.state==Speaker.READY);s.setMinHeight(dp(48));
-  // Переключатель покажет новое значение, только когда колонка его подтвердит
-  s.setOnCheckedChangeListener((b,v)->{if(v!=on){drawn="";r.run();}});
-  row.addView(s);
+  Switch s=new Switch(this);s.setContentDescription(name);s.setMinHeight(dp(48));s.setMinWidth(dp(64));
+  // Свайп по переключателю у края экрана не должен срабатывать как жест «Назад»
+  s.addOnLayoutChangeListener((v,a,b,d,e,f,g,h,i)->v.setSystemGestureExclusionRects(java.util.List.of(new android.graphics.Rect(0,0,v.getWidth()+dp(40),v.getHeight()))));
+  // Новое положение остаётся, только если колонка его подтвердила
+  s.setOnCheckedChangeListener((b,v)->{if(filling||hub.speaker==null)return;c.to(v);drawn="";render();});
+  row.addView(s);return s;
  }
- private View effect(String name,int res,boolean on){
-  LinearLayout l=group(true);l.setMinimumHeight(dp(58));l.setPadding(dp(12),dp(6),dp(8),dp(6));int ink=on?0xff10231a:0xffe3e9ef;
-  l.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),round(on?MINT:chipColor(),16),null));l.setSelected(on);l.setClickable(true);
-  l.addView(icon(res,ink,24));TextView t=title(l,name,15);t.setTextColor(ink);((LinearLayout.LayoutParams)t.getLayoutParams()).leftMargin=dp(9);return l;
+ private View effect(String name,int res){
+  LinearLayout l=group(true);l.setMinimumHeight(dp(58));l.setPadding(dp(12),dp(6),dp(8),dp(6));l.setClickable(true);l.addView(icon(res,INK,24));
+  TextView t=title(l,name,15);((LinearLayout.LayoutParams)t.getLayoutParams()).leftMargin=dp(9);paint(l,false);return l;
+ }
+ private void paint(View v,boolean on){
+  if(v.getTag()!=null&&(Boolean)v.getTag()==on)return;
+  v.setTag(on);v.setSelected(on);int ink=on?0xff10231a:0xffe3e9ef;LinearLayout l=(LinearLayout)v;
+  l.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),round(on?MINT:chipColor(),16),null));
+  ((ImageView)l.getChildAt(0)).setImageTintList(ColorStateList.valueOf(ink));((TextView)l.getChildAt(1)).setTextColor(ink);
  }
 }

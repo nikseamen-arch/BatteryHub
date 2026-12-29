@@ -203,7 +203,7 @@ public class AppTest {
  // Поддельная Go 5: отвечает на команды так, как настоящая в записи владельца
  Map<Integer,Integer> box=new LinkedHashMap<>();boolean stubborn;int sets;byte[] lastW;BluetoothGatt sg;
  void answer(){
-  byte[] w=((Gatt)org.robolectric.shadow.api.Shadow.extract(sg)).last;if(w==null||w==lastW)return;lastW=w;
+  if(hub.speaker==null||sg==null)return;byte[] w=((Gatt)org.robolectric.shadow.api.Shadow.extract(sg)).last;if(w==null||w==lastW)return;lastW=w;
   Speaker s=hub.speaker;int cmd=P4.word(w,2),f=P4.word(w,8);
   if(cmd==1){
    if(f==4)s.onCharacteristicChanged(sg,rx(),MODEL);else if(f==13)s.onCharacteristicChanged(sg,rx(),level(100));
@@ -232,6 +232,7 @@ public class AppTest {
   s.set(P4.BOOST,1);live(1500);assertEquals(1,(int)box.get(0x2006));shot(r,"control2");press(r.page,"Вернуть как было");live(5000);
   assertEquals("{3328=128, 3392=137, 8198=0, 3585=128}",box.toString());assertFalse(s.changed());assertFalse(s.refused);
   stubborn=true;s.set(P4.EFFECT,0x88);live(4000);assertTrue(s.refused);assertEquals(Speaker.READY,s.state);assertEquals(0x89,(int)s.values.get(P4.EFFECT));shot(r,"control3");
+  stubborn=false;s.onConnectionStateChange(sg,8,0);idle(100);assertEquals("Восстанавливаю связь…",s.note);assertEquals(0x89,(int)s.values.get(P4.EFFECT));for(int i=0;i<120;i++){idle(100);feed();answer();}assertEquals(Speaker.READY,s.state);
   shadowOf(a).setState(BluetoothAdapter.STATE_OFF);shadowOf(a).setEnabled(false);hub.scan();assertEquals(Speaker.FAILED,s.state);shot(r,"control4");
  }
  @Test @Config(shadows=AppTest.Gatt.class) public void controlOnlyConfirmed(){
@@ -241,6 +242,28 @@ public class AppTest {
   Main m=fill().get();assertFalse(all(m.page).contains("Управление"));hub.p.edit().putBoolean("remote",true).commit();hub.changed();assertTrue(all(m.page).contains("Управление"));assertFalse(all(m.nav).contains("История"));shot(m,"main",390,844);
   press(m.page,"Управление");assertEquals(Remote.class.getName(),shadowOf(m).getNextStartedActivity().getComponent().getClassName());
   Bundle b=new Bundle();b.putInt("tab",2);Main again=Robolectric.buildActivity(Main.class).setup(b).get();assertTrue(all(again.page).contains("Отображение"));
+ }
+ void feed(){Speaker q=hub.speaker;if(q==null)return;
+  try{java.lang.reflect.Field f=Speaker.class.getDeclaredField("hits");f.setAccessible(true);((Map)f.get(q)).put("11:00:00:00:00:01",a.getRemoteDevice("11:00:00:00:00:01"));f=Speaker.class.getDeclaredField("gatt");f.setAccessible(true);BluetoothGatt now=(BluetoothGatt)f.get(q);
+   if(now!=null&&now!=sg){sg=now;BluetoothGattService v=new BluetoothGattService(Probe.jbl(0),0);BluetoothGattCharacteristic rx=rx(),tx=new BluetoothGattCharacteristic(Probe.jbl(2),12,16);rx.addDescriptor(new BluetoothGattDescriptor(Hub.uuid("2902"),17));v.addCharacteristic(rx);v.addCharacteristic(tx);shadowOf(sg).addDiscoverableService(v);shadowOf(sg).notifyConnection("11:00:00:00:00:01");}
+  }catch(Exception e){throw new RuntimeException(e);}}
+ void taps(View v,List<View> l){if(v.isClickable()&&v.isEnabled())l.add(v);if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++)taps(((ViewGroup)v).getChildAt(i),l);}
+ @Test @Config(shadows=AppTest.Gatt.class) public void controlStress(){
+  control("11:00:00:00:00:01");hub.speaker.close();Random z=new Random(7);int shown=0;
+  ActivityController<Remote> c=Robolectric.buildActivity(Remote.class,new Intent().putExtra("id",GO)).setup();
+  for(int i=0;i<1500;i++){
+   int k=z.nextInt(20);
+   if(c.get().isFinishing()||c.get().isDestroyed()){c=Robolectric.buildActivity(Remote.class,new Intent().putExtra("id",GO)).setup();}
+   if(k<11){List<View> l=new ArrayList<>();taps(c.get().page,l);if(!l.isEmpty())l.get(z.nextInt(l.size())).performClick();}
+   else if(k==11&&sg!=null&&hub.speaker!=null)hub.speaker.onConnectionStateChange(sg,19,0);
+   else if(k==12)c.recreate();
+   else if(k==13)c.pause().stop().restart().start().resume();
+   else if(k==14)stubborn=!stubborn;
+   else if(k==15){boolean on=z.nextInt(3)>0;shadowOf(a).setEnabled(on);shadowOf(a).setState(on?BluetoothAdapter.STATE_ON:BluetoothAdapter.STATE_OFF);hub.scan();}
+   int t=z.nextInt(40);for(int j=0;j<t;j++){idle(100);feed();if(hub.speaker!=null&&sg!=null)answer();}
+   if(hub.speaker!=null&&hub.speaker.state==Speaker.READY)shown++;
+  }
+  System.out.println("STRESS ready="+shown+" sets="+sets);assertTrue(shown>200);
  }
  @Test public void noPermission(){
   shadowOf(app).denyPermissions("android.permission.BLUETOOTH_CONNECT","android.permission.BLUETOOTH_SCAN");

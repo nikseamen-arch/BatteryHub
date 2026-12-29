@@ -31,12 +31,13 @@ final class Speaker extends BluetoothGattCallback {
   if(hub.active!=null)hub.active.cancel();
   connect();
  }
- void connect(){
-  drop();now=null;ops.clear();values.clear();hits.clear();seen.clear();known=false;refused=false;identity=new P4();
+ void connect(){connect(false);}
+ private void connect(boolean quiet){
+  drop();now=null;ops.clear();if(!quiet)values.clear();hits.clear();seen.clear();known=false;refused=false;identity=new P4();
   if(!hub.enabled()){show(FAILED,"Bluetooth выключен");return;}
   if(!hub.canScan()){show(FAILED,"Нет доступа к поиску устройств рядом");return;}
   if(!hub.devices.containsKey(id)||hub.link(id)==Links.OFF){show(FAILED,"Колонка отключена");return;}
-  show(SEARCH,"Ищу колонку…");
+  if(!quiet)show(SEARCH,"Ищу колонку…");
   try{
    scanner=hub.adapter().getBluetoothLeScanner();
    List<ScanFilter> f=new ArrayList<>();
@@ -44,7 +45,7 @@ final class Speaker extends BluetoothGattCallback {
    f.add(new ScanFilter.Builder().setManufacturerData(87,new byte[]{104,33}).build());
    scanner.startScan(f,new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),scan);
    later(()->select(false),2500);later(()->select(true),6500);
-  }catch(Exception e){hub.log("control scan "+e.getClass().getSimpleName());fail("Не удалось найти колонку");}
+  }catch(Exception e){hub.log("control scan "+e.getClass().getSimpleName());known=false;fail("Не удалось найти колонку");}
  }
  private final ScanCallback scan=new ScanCallback(){
   public void onScanResult(int type,ScanResult r){hub.h.post(()->{
@@ -80,7 +81,15 @@ final class Speaker extends BluetoothGattCallback {
   hub.h.removeCallbacksAndMessages(token);stopScan();send=null;
   if(gatt!=null){try{gatt.close();}catch(Exception ignored){}gatt=null;hub.owns(target,false);}
  }
- private void fail(String text){if(closed)return;hub.log("CONTROL "+text);drop();now=null;ops.clear();show(FAILED,text);}
+ private int again;
+ private void fail(String text){
+  if(closed)return;
+  hub.log("CONTROL "+text+" state="+state);boolean was=known&&hub.enabled()&&hub.link(id)!=Links.OFF;
+  drop();now=null;ops.clear();
+  // Короткий обрыв не выкидывает с экрана: дважды подключаемся сами
+  if(was&&again++<2){show(SEARCH,"Восстанавливаю связь…");later(()->connect(true),1200);return;}
+  again=0;show(FAILED,text);
+ }
  void lost(){fail("Нет связи с колонкой");}
  void close(){if(closed)return;closed=true;drop();if(hub.speaker==this)hub.speaker=null;hub.sync();}
 
@@ -89,6 +98,7 @@ final class Speaker extends BluetoothGattCallback {
   try{r.run();}catch(Exception e){hub.log("control "+e.getClass().getSimpleName());fail("Нет связи с колонкой");}
  });}
  public void onConnectionStateChange(BluetoothGatt g,int s,int st){run(g,()->{
+  hub.log("control connection="+st+" status="+s);
   if(s!=0||st==0)fail("Нет связи с колонкой");else if(st==2&&!g.discoverServices())fail("Нет связи с колонкой");
  });}
  public void onServicesDiscovered(BluetoothGatt g,int s){run(g,()->{
@@ -130,7 +140,7 @@ final class Speaker extends BluetoothGattCallback {
  }
  private static String hex(byte[] a){StringBuilder s=new StringBuilder();for(byte x:a)s.append(String.format("%02x",x));return s.toString();}
  private void meet(int level){
-  known=true;boolean same=target.equals(id);String bound=hub.p.getString("bind"+id,"");
+  known=true;hub.log("CONTROL level="+level);boolean same=target.equals(id);String bound=hub.p.getString("bind"+id,"");
   if(Rules.bind(same,!bound.isEmpty(),target.equals(bound),hub.crowd(id),hub.value(id),hub.age(id),level)!=Rules.WRITE){
    hub.guesses.put(id,new Hub.Guess(level,Rules.JBL,target,identity.charging));hub.log("CONTROL not confirmed");
    drop();show(UNKNOWN,"Сначала подтвердите колонку");return;
@@ -146,7 +156,8 @@ final class Speaker extends BluetoothGattCallback {
   now=ops.poll();
   if(now==null){
    if(start.isEmpty())for(int f:new int[]{P4.LIGHT,P4.EFFECT,P4.BOOST})if(values.containsKey(f))start.put(f,values.get(f));
-   show(READY,refused?"Колонка не приняла настройку":state==SENDING?"Колонка приняла":"Подключена");return;
+   if(!ops.isEmpty())return;
+   again=0;hub.log("CONTROL ready "+values);show(READY,refused?"Колонка не приняла настройку":state==SENDING?"Колонка приняла":"Подключена");return;
   }
   Op op=now;
   if(op.set)hub.log(String.format("SET %04x=%02x",op.field,op.value));

@@ -10,7 +10,7 @@ public class Monitor extends Service {
  public android.os.IBinder onBind(Intent i){return null;}
  Notification.Builder base(String channel){
   return new Notification.Builder(this,channel).setSmallIcon(R.drawable.ic_battery)
-   .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE));
+   .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Main.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),PendingIntent.FLAG_IMMUTABLE));
  }
  Notification summary(){
   java.util.List<String> ids=hub.present();

@@ -39,6 +39,13 @@ class Hub extends BroadcastReceiver {
  static Hub get(Context c){if(instance==null)instance=new Hub(c.getApplicationContext());return instance;}
  Hub(Context ctx){
   c=ctx;p=c.getSharedPreferences("hub",0);
+  Thread.UncaughtExceptionHandler next=Thread.getDefaultUncaughtExceptionHandler();
+  Thread.setDefaultUncaughtExceptionHandler((t,e)->{
+   StringBuilder b=new StringBuilder("CRASH");Throwable x=e;
+   for(int n=0;x!=null&&n<3;n++,x=x.getCause()){b.append(' ').append(x.getClass().getName());int k=0;for(StackTraceElement s:x.getStackTrace())if(k<12&&(k++<3||s.getClassName().startsWith("app.steklo")))b.append("\n  ").append(s);}
+   try{p.edit().putString("report",p.getString("report","")+b+"\n").commit();}catch(Throwable ignored){}
+   if(next!=null)next.uncaughtException(t,e);
+  });
   log("=== Battery Hub "+VERSION+", "+android.text.format.DateFormat.format("dd.MM.yyyy",System.currentTimeMillis())+" ===");
  }
 
