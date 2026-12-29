@@ -1,4 +1,4 @@
-# Battery Hub 1.3.0 • состояние проекта
+# Battery Hub 1.4.0 • состояние проекта
 
 Нативное автономное приложение: заряд Bluetooth-аксессуаров и управление JBL Go 5, AirPods Max и Pro. Android 14+, min/target/compile 34, Java 17, пакет app.steklo.batteryhub, versionCode 8. Русский интерфейс. Основное устройство Samsung Fold, дополнительно Sony Xperia на Android 14. Без интернета, облака, рекламы, root, ADB и Shizuku. Не добавлять сетевые разрешения или обязательную геолокацию. Сохранять настройки и историю при обновлении.
 
