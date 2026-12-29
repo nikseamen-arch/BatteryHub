@@ -32,6 +32,7 @@ final class Speaker extends BluetoothGattCallback {
  private final Deque<BluetoothDevice> shared=new ArrayDeque<>();
  private boolean attached,noFilters;
  private int asked=-1;
+ private String logged="";
  void record(boolean on){
   if(on==recording)return;
   recording=on;hub.log("RECORD "+(on?"start":"stop "+styles.size()));
@@ -211,7 +212,7 @@ final class Speaker extends BluetoothGattCallback {
   if(now==null){
    if(start.isEmpty())for(int f:new int[]{P4.LIGHT,P4.EFFECT,P4.BOOST,P4.STYLE})if(values.containsKey(f))start.put(f,values.get(f));
    if(!ops.isEmpty())return;
-   again=0;hub.log("CONTROL ready "+values);show(READY,refused?"Колонка не приняла настройку":state==SENDING?"Колонка приняла":"Подключена");return;
+   again=0;String line="CONTROL ready "+values;if(state!=READY||!line.equals(logged))hub.log(line);logged=line;show(READY,refused?"Колонка не приняла настройку":state==SENDING?"Колонка приняла":"Подключена");return;
   }
   Op op=now;
   if(op.set)hub.log(String.format("SET %04x=%02x",op.field,op.value));
