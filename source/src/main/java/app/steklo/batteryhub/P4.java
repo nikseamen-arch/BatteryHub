@@ -9,11 +9,13 @@ final class P4 {
  String detail;
  boolean go5;
  int level=-1;
+ /** Старший бит поля 13. На Go 5 проверен 29.12.2026: с кабелем 1, без кабеля 0. */
+ boolean charging;
  int accept(byte[] a){
   int v=parse(a);
   if(a.length>=10&&header(a)&&word(a,2)==1&&a[4]==1&&a[5]==0&&word(a,6)==a.length-8&&word(a,8)==0){
    if(a.length==16&&word(a,10)==4&&word(a,12)==2&&(word(a,14)==0x2168||word(a,14)==0x6821))go5=true;
-   if(a.length==15&&word(a,10)==13&&word(a,12)==1&&v>=0)level=v;
+   if(a.length==15&&word(a,10)==13&&word(a,12)==1&&v>=0){level=v;charging=a[14]<0;}
   }
   return go5?level:-1;
  }

@@ -21,7 +21,7 @@ public class Monitor extends Service {
    String text=hub.name(id)+"  "+hub.level(id);
    if(line.length()>0)line.append("   ");
    line.append(text);
-   style.addLine(hub.value(id)<0?text:text+", замер в "+hub.clock(id));
+   style.addLine(hub.value(id)<0?text:text+(hub.charging(id)?", заряжается":"")+", замер в "+hub.clock(id));
   }
   if(ids.isEmpty()){line.append("Ничего не подключено");style.addLine(line);}
   return base("monitor").setContentTitle("Заряд устройств").setContentText(line).setStyle(style).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).build();

@@ -13,7 +13,7 @@ class Hub extends BroadcastReceiver {
  static Hub instance;
 
  /** Показание, которое владелец ещё не подтвердил. */
- static final class Guess{final int level;final String source,address;Guess(int v,String s,String a){level=v;source=s;address=a;}}
+ static final class Guess{final int level;final String source,address;final boolean charging;Guess(int v,String s,String a,boolean c){level=v;source=s;address=a;charging=c;}}
 
  final Context c;
  final SharedPreferences p;
@@ -61,9 +61,11 @@ class Hub extends BroadcastReceiver {
   Long from=since.get(id);
   return Show.stale(link(id),age(id),!PHONE.equals(id)&&Rules.polled(source(id)),PHONE.equals(id)||from!=null&&measured(id)>=from);
  }
+ /** Заряжается сейчас. Старый замер об этом ничего не говорит. */
+ boolean charging(String id){return p.getBoolean("chg"+id,false)&&!stale(id);}
  int color(String id){return stale(id)?Show.GRAY:Rules.color(value(id));}
  String level(String id){return Show.level(value(id),approx(id));}
- String note(String id){return Show.note(link(id),value(id),age(id),approx(id),stale(id));}
+ String note(String id){return Show.note(link(id),value(id),age(id),approx(id),stale(id),charging(id));}
  /** Время замера для виджета и шторки: в отличие от «N мин назад», не врёт между обновлениями. */
  String clock(String id){
   if(value(id)<0)return "";
@@ -92,24 +94,25 @@ class Hub extends BroadcastReceiver {
  }
 
  // Запись результата
- void record(String id,int v,String source){
+ void record(String id,int v,String source){record(id,v,source,false);}
+ void record(String id,int v,String source,boolean charging){
   if(!visible(id)||v<0||v>100||!Rules.accept(source,source(id),age(id)))return;
   int old=value(id);long now=System.currentTimeMillis();
-  SharedPreferences.Editor edit=p.edit().putInt("v"+id,v).putLong("t"+id,now).putString("source"+id,source).remove("err"+id).remove("errt"+id).remove("errm"+id);
+  SharedPreferences.Editor edit=p.edit().putInt("v"+id,v).putLong("t"+id,now).putString("source"+id,source).putBoolean("chg"+id,charging).remove("err"+id).remove("errt"+id).remove("errm"+id);
   if(old!=v){
    String[] rows=(now+","+v+";"+p.getString("log"+id,"")).split(";");
    edit.putString("log"+id,String.join(";",Arrays.copyOf(rows,Math.min(100,rows.length)))+";");
   }
   int warned=Rules.rearm(p.getInt("warn"+id,0),v);
   int threshold=Rules.alarm(warned,old,v);
-  if(threshold>0&&Monitor.self!=null&&p.getBoolean("alerts",true)){warned=threshold;Monitor.self.warn(id,v);}
+  if(threshold>0&&!charging&&Monitor.self!=null&&p.getBoolean("alerts",true)){warned=threshold;Monitor.self.warn(id,v);}
   edit.putInt("warn"+id,warned).apply();
  }
  void fail(String id,String text,boolean manual){p.edit().putString("err"+id,text).putBoolean("errm"+id,manual).putLong("errt"+id,System.currentTimeMillis()).apply();}
  void phone(){Intent i=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));if(i!=null)battery(i);}
  void battery(Intent i){
   int scale=i.getIntExtra("scale",100),level=i.getIntExtra("level",-1);
-  if(scale>0&&level>=0)record(PHONE,100*level/scale,Rules.ANDROID);
+  if(scale>0&&level>=0)record(PHONE,100*level/scale,Rules.ANDROID,i.getIntExtra("plugged",0)!=0);
  }
  void changed(){if(ui!=null)ui.run();Widget.refresh(c);if(Monitor.self!=null)Monitor.self.update();}
  void log(String msg){
@@ -121,7 +124,7 @@ class Hub extends BroadcastReceiver {
  void confirm(String id,boolean mine){
   Guess g=guesses.remove(id);
   if(g==null)return;
-  if(mine){p.edit().putString("bind"+id,g.address).apply();record(id,g.level,g.source);}
+  if(mine){p.edit().putString("bind"+id,g.address).apply();record(id,g.level,g.source,g.charging);}
   else fail(id,"Показание было чужим. Выключите соседнее устройство и повторите.",true);
   log(mine?"BIND confirmed":"BIND rejected");changed();
  }

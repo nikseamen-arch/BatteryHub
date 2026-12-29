@@ -118,14 +118,15 @@ final class Probe extends BluetoothGattCallback {
   if(current!=null){try{current.close();}catch(Exception ignored){}current=null;hub.owns(target,false);}
   else if(!target.isEmpty())hub.owns(target,false);
  }
- private void success(String source,int v){
+ private void success(String source,int v){success(source,v,false);}
+ private void success(String source,int v,boolean charging){
   if(!alive())return;
   close();
   boolean same=target.equals(id),confirmed=!bound().isEmpty();
   int verdict=Rules.bind(same,confirmed,target.equals(bound()),hub.value(id),hub.age(id),v);
-  hub.log("END "+source+" value="+v+" same="+same+" confirmed="+confirmed+" ask="+(verdict==Rules.ASK));
-  if(verdict==Rules.ASK)hub.guesses.put(id,new Hub.Guess(v,source,target));
-  else hub.record(id,v,source);
+  hub.log("END "+source+" value="+v+" charging="+charging+" same="+same+" confirmed="+confirmed+" ask="+(verdict==Rules.ASK));
+  if(verdict==Rules.ASK)hub.guesses.put(id,new Hub.Guess(v,source,target,charging));
+  else hub.record(id,v,source,charging);
   hub.finished(this,true);
  }
  private void fail(String text){
@@ -204,7 +205,7 @@ final class Probe extends BluetoothGattCallback {
    received++;
    int v=p4.accept(b);
    hub.log("RX "+p4.detail);
-   if(v>=0){hub.p.edit().putInt("kind"+id,1).apply();success(Rules.JBL,v);}
+   if(v>=0){hub.p.edit().putInt("kind"+id,1).apply();success(Rules.JBL,v,p4.charging);}
   });
  }
  public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic ch,byte[] b,int s){run(g,()->{

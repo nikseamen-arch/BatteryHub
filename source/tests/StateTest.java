@@ -77,6 +77,19 @@ class StateTest {
   eq(2,Rules.newest(new long[]{0,1500,3500},new long[]{1000,3000,6000},6000));
   eq(-1,Rules.newest(new long[]{0,500,3500},new long[]{1000,3000,6000},6000));
  }
+ static void plan(boolean list,float w,float h,int n,String expected){Plan p=new Plan(list,w,h,n);eq(expected,p.planned+"x"+p.lines+" "+p.count+(p.names?" имя":"")+(p.times?" время":""));}
+ static void plans(){
+  plan(false,174,92,4,"2x1 2");plan(false,174,196,4,"2x2 4");plan(false,358,92,4,"4x1 4");plan(false,358,196,4,"4x1 4 имя время");plan(false,358,300,4,"2x2 4 имя время");
+  plan(false,358,196,2,"2x1 2 имя время");plan(false,174,196,1,"1x1 1 имя время");plan(false,174,196,3,"2x2 3");
+  plan(true,174,92,4,"1x2 2");plan(true,174,196,4,"1x4 4");plan(true,264,196,4,"1x4 4 имя");plan(true,358,196,4,"1x4 4 имя время");plan(true,358,50,4,"1x1 1 имя время");
+  // Ничего не вылезает за край при любом размере
+  for(int w=110;w<=700;w+=10)for(int h=50;h<=500;h+=10)for(int k=1;k<=4;k++)for(int l=0;l<2;l++){
+   Plan p=new Plan(l==1,w,h,k);float tall=l==1?p.lines*p.size+(p.lines-1)*p.gap:p.lines*(p.size*.93f+(p.names?39:0))+(p.lines-1)*p.gap;
+   if(tall>h-4||l==0&&p.planned*p.size>w-10)throw new AssertionError(w+"x"+h+" "+k+" "+l+" "+tall);
+  }
+  P4 q=new P4();byte[] a={0,(byte)221,1,0,1,0,7,0,0,0,13,0,1,0,(byte)(128+70)};q.accept(a);eq(true,q.charging);eq(70,q.level);a[14]=70;q.accept(a);eq(false,q.charging);
+  eq("Заряжается, замер 2 мин назад",Show.note(Links.ON,18,120000,false,false,true));eq("Отключено, замер 2 мин назад",Show.note(Links.OFF,18,120000,false,true,false));
+ }
  static void show(){
   long m=60000;
   eq("только что",Show.age(0));eq("2 мин назад",Show.age(2*m+5));eq("3 ч назад",Show.age(200*m));eq("2 дн. назад",Show.age(2*1440*m));
@@ -84,8 +97,8 @@ class StateTest {
   eq("Подключено 1 устройство",Show.connected(1));eq("Подключено 3 устройства",Show.connected(3));eq("Подключено 11 устройств",Show.connected(11));eq("Подключено 22 устройства",Show.connected(22));eq("Ничего не подключено",Show.connected(0));
   eq(true,Show.stale(Links.OFF,0,true,true));eq(false,Show.stale(Links.ON,9*m,true,true));eq(true,Show.stale(Links.ON,10*m,true,true));
   eq(false,Show.stale(Links.ON,90*m,false,true));eq(true,Show.stale(Links.ON,90*m,false,false));eq(true,Show.stale(Links.MAYBE,10*m,false,true));
-  eq("Отключено, замер 12 мин назад",Show.note(Links.OFF,50,12*m,false,true));eq("Замер 5 мин назад, точность 10%",Show.note(Links.ON,70,5*m,true,false));
-  eq("Низкий заряд, замер только что",Show.note(Links.ON,18,0,false,false));eq("Заряд пока неизвестен",Show.note(Links.ON,-1,0,false,true));
+  eq("Отключено, замер 12 мин назад",Show.note(Links.OFF,50,12*m,false,true,false));eq("Замер 5 мин назад, точность 10%",Show.note(Links.ON,70,5*m,true,false,false));
+  eq("Низкий заряд, замер только что",Show.note(Links.ON,18,0,false,false,false));eq("Заряд пока неизвестен",Show.note(Links.ON,-1,0,false,true,false));
  }
- public static void main(String[] args){links();polls();rules();addresses();show();System.out.println(n+" state checks passed");}
+ public static void main(String[] args){links();polls();rules();addresses();show();plans();System.out.println(n+" state checks passed");}
 }

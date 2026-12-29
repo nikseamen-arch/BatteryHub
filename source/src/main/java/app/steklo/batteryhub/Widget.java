@@ -4,89 +4,173 @@ import android.appwidget.*;
 import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
+import android.os.Bundle;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.util.SizeF;
 import android.widget.RemoteViews;
 import java.util.*;
 
+/** Виджеты: дуги, список и панель. Имена классов сохранены, чтобы не пропали уже размещённые виджеты. */
 public class Widget extends AppWidgetProvider {
- static final int RINGS=0, BARS=1, WIDE=2;
- private static final int INK=0xfff3f6fb, SOFT=0xffb9c2cd, TRACK=0xff454d58;
  public static class rings extends Widget {}
  public static class bars extends Widget {}
  public static class wide extends Widget {}
+ static final Class<?>[] KINDS={rings.class,bars.class,wide.class};
+ private static final int WHITE=0xffffffff, PALE=0xffcdd5de;
+ /** Что уже нарисовано, чтобы не отправлять одинаковые картинки. */
+ private static final Map<Integer,String> drawn=new HashMap<>();
 
- public void onUpdate(Context c,AppWidgetManager m,int[] ids){Hub.get(c).scan();}
- public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,android.os.Bundle options){refresh(c);}
+ /** Одна строка виджета. */
+ static final class Item{
+  final int v,icon;final String level,name,time;final boolean stale,charging;
+  Item(int v,String level,String name,String time,int icon,boolean stale,boolean charging){this.v=v;this.level=level;this.name=name;this.time=time;this.icon=icon;this.stale=stale;this.charging=charging;}
+ }
+
+ public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)drawn.remove(id);Hub.get(c).scan();}
+ public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){drawn.remove(id);refresh(c);}
+ public void onDeleted(Context c,int[] ids){
+  SharedPreferences.Editor e=Hub.get(c).p.edit();
+  for(int id:ids){e.remove("walpha"+id).remove("wlist"+id);drawn.remove(id);}
+  e.apply();
+ }
+
+ // Настройки экземпляра
+ static int alpha(Hub hub,int id){return hub.p.getInt("walpha"+id,hub.p.getInt("alpha",90));}
+ static boolean list(Hub hub,int id,int kind){return hub.p.getBoolean("wlist"+id,kind==1);}
+ /** Размещённые виджеты: номер и вид. */
+ static Map<Integer,Integer> placed(Context c){
+  Map<Integer,Integer> all=new LinkedHashMap<>();AppWidgetManager m=AppWidgetManager.getInstance(c);
+  for(int k=0;k<KINDS.length;k++){int[] ids=m.getAppWidgetIds(new ComponentName(c,KINDS[k]));if(ids!=null)for(int id:ids)all.put(id,k);}
+  return all;
+ }
+ /** Все размеры, которые может занять виджет: у Fold они разные на двух экранах. */
+ static List<SizeF> sizes(AppWidgetManager m,int id,int kind){
+  Bundle o=m.getAppWidgetOptions(id);
+  List<SizeF> l=o==null?null:o.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES,SizeF.class);
+  if(l!=null&&!l.isEmpty())return l;
+  l=new ArrayList<>();
+  int w=o==null?0:o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),h=o==null?0:o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
+  l.add(w>0&&h>0?new SizeF(w,h):kind==2?new SizeF(340,90):new SizeF(170,180));
+  return l;
+ }
 
  /** До четырёх устройств: подключённые, телефон (если включён), затем недавние. */
- static List<String> ids(Hub hub){
+ static List<Item> items(Hub hub){
   List<String> l=hub.present();
   if(hub.visible(Hub.PHONE)&&hub.value(Hub.PHONE)>=0)l.add(Hub.PHONE);
   l.addAll(hub.past());
-  return l.subList(0,Math.min(4,l.size()));
+  List<Item> out=new ArrayList<>();
+  for(String id:l.subList(0,Math.min(4,l.size())))out.add(new Item(hub.value(id),hub.level(id),hub.name(id),hub.clock(id),hub.icon(id),hub.stale(id),hub.charging(id)));
+  return out;
  }
  static void refresh(Context c){
+  Map<Integer,Integer> all=placed(c);
+  if(all.isEmpty())return;
   AppWidgetManager m=AppWidgetManager.getInstance(c);
-  Class<?>[] kinds={rings.class,bars.class,wide.class};
-  for(int k=0;k<kinds.length;k++){
-   int[] ids=m.getAppWidgetIds(new ComponentName(c,kinds[k]));
-   if(ids==null||ids.length==0)continue;
-   Hub hub=Hub.get(c);
-   StringBuilder spoken=new StringBuilder("Battery Hub");
-   for(String id:ids(hub))spoken.append(". ").append(hub.name(id)).append(' ').append(hub.note(id)).append(' ').append(hub.level(id));
-   RemoteViews rv=new RemoteViews(c.getPackageName(),R.layout.widget);
-   rv.setImageViewBitmap(R.id.image,draw(hub,k));
-   rv.setContentDescription(R.id.image,spoken);
-   rv.setOnClickPendingIntent(R.id.image,PendingIntent.getActivity(c,0,new Intent(c,Main.class),PendingIntent.FLAG_IMMUTABLE));
-   m.updateAppWidget(ids,rv);
+  Hub hub=Hub.get(c);List<Item> items=items(hub);boolean black=hub.p.getInt("theme",0)!=0;
+  StringBuilder state=new StringBuilder(),spoken=new StringBuilder("Battery Hub");
+  for(Item i:items){
+   state.append(i.level).append(i.name).append(i.time).append(i.icon).append(i.stale).append(i.charging).append('|');
+   spoken.append(". ").append(i.name).append(' ').append(i.level).append(i.charging?", заряжается":"").append(i.stale?", старый замер":"");
   }
+  all.forEach((id,kind)->{
+   boolean list=list(hub,id,kind);int alpha=alpha(hub,id);List<SizeF> sizes=sizes(m,id,kind);
+   String key=state+""+list+alpha+black+sizes;
+   if(key.equals(drawn.get(id)))return;
+   // Общий объём картинок ограничен системой, поэтому на много размеров масштаб чуть меньше
+   float area=0;for(SizeF s:sizes)area+=s.getWidth()*s.getHeight();
+   float scale=Math.min(c.getResources().getDisplayMetrics().density,(float)Math.sqrt(2400000/Math.max(1,area)));
+   Map<SizeF,RemoteViews> views=new LinkedHashMap<>();
+   for(SizeF s:sizes){
+    if(views.size()==16)break;
+    RemoteViews rv=new RemoteViews(c.getPackageName(),R.layout.widget);
+    rv.setImageViewBitmap(R.id.image,draw(c,items,list,s.getWidth(),s.getHeight(),scale,alpha,black));
+    rv.setContentDescription(R.id.image,spoken);
+    rv.setOnClickPendingIntent(R.id.image,PendingIntent.getActivity(c,0,new Intent(c,Main.class),PendingIntent.FLAG_IMMUTABLE));
+    views.put(s,rv);
+   }
+   m.updateAppWidget(id,views.size()==1?views.values().iterator().next():new RemoteViews(views));
+   drawn.put(id,key);
+  });
  }
- private static void text(Canvas c,Paint p,String s,float x,float y,float size,int color,Paint.Align align,boolean bold){
-  p.setStyle(Paint.Style.FILL);p.setTextSize(size);p.setColor(color);p.setTextAlign(align);p.setTypeface(bold?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
-  c.drawText(s,x,y,p);
+
+ // Рисование. Все размеры в dp, холст заранее увеличен
+ private static final Path BOLT=new Path();
+ static{BOLT.moveTo(13.5f,2);BOLT.lineTo(5,13.5f);BOLT.lineTo(10.5f,13.5f);BOLT.lineTo(9.5f,22);BOLT.lineTo(19,9.5f);BOLT.lineTo(13,9.5f);BOLT.close();}
+
+ static Bitmap draw(Context c,List<Item> items,boolean list,float w,float h,float scale,int alpha,boolean black){
+  Bitmap bitmap=Bitmap.createBitmap(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)),Bitmap.Config.ARGB_8888);
+  Canvas canvas=new Canvas(bitmap);canvas.scale(scale,scale);
+  new Widget.Painter(c,canvas,alpha<60).paint(items,list,w,h,(black?0x000000:0x1d2026)|(alpha*255/100)<<24);
+  return bitmap;
  }
- private static void line(Canvas c,Paint p,float x1,float x2,float y,float width,int v,int color){
-  p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(width);
-  p.setColor(TRACK);c.drawLine(x1,y,x2,y,p);
-  if(v>0){p.setColor(color);c.drawLine(x1,y,x1+(x2-x1)*v/100f,y,p);}
- }
- private static void icon(Canvas c,Hub hub,String id,float x,float y,int size,int color){
-  Drawable d=hub.c.getDrawable(hub.icon(id)).mutate();
-  int l=Math.round(x-size/2f),t=Math.round(y-size/2f);
-  d.setBounds(l,t,l+size,t+size);d.setTint(color);d.draw(c);
- }
- static Bitmap draw(Hub hub,int kind){
-  int w=kind==WIDE?880:480,h=kind==WIDE?230:480;
-  Bitmap bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-  Canvas c=new Canvas(bitmap);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-  p.setColor(hub.p.getInt("theme",0)==0?0xff252930:0xff000000);p.setAlpha(hub.p.getInt("alpha",90)*255/100);
-  c.drawRoundRect(0,0,w,h,64,64,p);
-  List<String> list=ids(hub);int n=list.size();
-  if(n==0)text(c,p,"Нет измерений",w/2f,h/2f+12,34,INK,Paint.Align.CENTER,false);
-  for(int i=0;i<n;i++){
-   String id=list.get(i),level=hub.level(id),when=hub.clock(id);
-   int v=hub.value(id),color=hub.color(id),ink=hub.stale(id)?0xffa9b3be:INK;
-   if(kind==RINGS){
-    float x=n==1?240:120+240*(i%2)+(i%2==0?8:-8),y=(n<=2?240:126+228*(i/2))-16,r=n==1?120:76,s=r/76;
-    p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(14*s);
-    p.setColor(TRACK);c.drawCircle(x,y,r,p);
-    if(v>0){p.setColor(color);c.drawArc(x-r,y-r,x+r,y+r,-90,3.6f*v,false,p);}
-    icon(c,hub,id,x,y-24*s,Math.round(50*s),ink);
-    text(c,p,level,x,y+38*s,39*s,ink,Paint.Align.CENTER,true);
-    text(c,p,when,x,y+r+40*Math.min(s,1.2f),30*Math.min(s,1.2f),SOFT,Paint.Align.CENTER,false);
-   }else if(kind==BARS){
-    float y=24+432*(i+.5f)/n;
-    icon(c,hub,id,62,y,60,ink);
-    text(c,p,when,112,y-4,31,SOFT,Paint.Align.LEFT,false);
-    text(c,p,level,440,y-4,40,ink,Paint.Align.RIGHT,true);
-    line(c,p,120,432,y+24,16,v,color);
-   }else{
-    float cell=816f/n,x=32+cell*(i+.5f),half=Math.min(82,cell/2-14);
-    icon(c,hub,id,x,48,62,ink);
-    text(c,p,level,x,130,56,color,Paint.Align.CENTER,true);
-    line(c,p,x-half,x+half,154,13,v,color);
-    text(c,p,when,x,202,31,SOFT,Paint.Align.CENTER,false);
+ private static final class Painter{
+  final Context c;final Canvas canvas;final boolean clear;final TextPaint p=new TextPaint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+  final int track;
+  Painter(Context c,Canvas canvas,boolean clear){this.c=c;this.canvas=canvas;this.clear=clear;track=clear?0x8c14181e:0xff434a55;}
+
+  void paint(List<Item> items,boolean list,float w,float h,int ground){
+   p.setColor(ground);canvas.drawRoundRect(0,0,w,h,Math.min(28,h/2),Math.min(28,h/2),p);
+   if(items.isEmpty()){text("Нет измерений",w/2,h/2+5,14,WHITE,false,Paint.Align.CENTER,w-16);return;}
+   Plan plan=new Plan(list,w,h,items.size());
+   if(list)rows(items,plan,w,h);else arcs(items,plan,w,h);
+  }
+  void text(String s,float x,float y,float size,int color,boolean bold,Paint.Align align,float room){
+   p.setStyle(Paint.Style.FILL);p.setTextSize(size);p.setColor(color);p.setTextAlign(align);
+   p.setTypeface(Typeface.create(bold?"sans-serif-medium":"sans-serif",bold&&size>13.5f?Typeface.BOLD:Typeface.NORMAL));
+   if(clear)p.setShadowLayer(2,0,1,0xc0000000);
+   canvas.drawText(TextUtils.ellipsize(s,p,Math.max(1,room),TextUtils.TruncateAt.END).toString(),x,y,p);
+   p.clearShadowLayer();
+  }
+  float width(String s,float size){p.setTextSize(size);p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));return p.measureText(s);}
+  void icon(int res,float x,float y,float size,int color){
+   Drawable d=c.getDrawable(res).mutate();d.setTint(color);d.setBounds(0,0,96,96);
+   canvas.save();canvas.translate(x-size/2,y-size/2);canvas.scale(size/96,size/96);d.draw(canvas);canvas.restore();
+  }
+  void bolt(float x,float y,float size,int color){
+   canvas.save();canvas.translate(x-size/2,y-size/2);canvas.scale(size/24,size/24);
+   p.setStyle(Paint.Style.FILL);p.setColor(color);canvas.drawPath(BOLT,p);canvas.restore();
+  }
+  void arcs(List<Item> items,Plan plan,float w,float h){
+   float g=plan.size,words=plan.names?39:0,cell=(w-20)/plan.planned;
+   float total=plan.lines*(g*.93f+words)+(plan.lines-1)*plan.gap,top=(h-total)/2;
+   for(int i=0;i<plan.count;i++){
+    Item it=items.get(i);int row=i/plan.planned,inRow=Math.min(plan.planned,plan.count-row*plan.planned);
+    float x=w/2+(i%plan.planned-(inRow-1)/2f)*cell,y=top+row*(g*.93f+words+plan.gap),r=g*.42f,cy=y+g/2,stroke=g*.1f;
+    int ink=it.stale?0xffc3cbd4:WHITE;
+    p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(stroke);p.setColor(track);
+    canvas.drawArc(x-r,cy-r,x+r,cy+r,150,240,false,p);
+    if(it.v>0){p.setColor(it.stale?0xffa3adb8:Rules.color(it.v));canvas.drawArc(x-r,cy-r,x+r,cy+r,150,2.4f*it.v,false,p);}
+    icon(it.icon,x,y+g*.42f,g*.36f,ink);
+    float size=Math.min(20,Math.max(9,g*.21f)),shift=it.charging?size*.4f:0,base=y+g*.93f;
+    text(it.level,x+shift,base,size,ink,true,Paint.Align.CENTER,cell);
+    if(it.charging)bolt(x+shift-width(it.level,size)/2-size*.45f,base-size*.36f,size*.95f,ink);
+    if(plan.names){
+     text(it.name,x,base+18,13,WHITE,true,Paint.Align.CENTER,cell-4);
+     text(it.time,x,base+34,12,PALE,false,Paint.Align.CENTER,cell-4);
+    }
    }
   }
-  return bitmap;
+  void rows(List<Item> items,Plan plan,float w,float h){
+   float bar=plan.size,total=plan.count*bar+(plan.count-1)*plan.gap,y=(h-total)/2,left=10,right=w-10,round=Math.min(20,bar/2);
+   for(int i=0;i<plan.count;i++,y+=bar+plan.gap){
+    Item it=items.get(i);float mid=y+bar/2,size=Math.min(15,bar*.5f);
+    Path shape=new Path();shape.addRoundRect(left,y,right,y+bar,round,round,Path.Direction.CW);
+    p.setStyle(Paint.Style.FILL);p.setColor(track);canvas.drawPath(shape,p);
+    if(it.v>0){
+     Path part=new Path();part.addRect(left,y,left+(right-left)*it.v/100f,y+bar,Path.Direction.CW);part.op(shape,Path.Op.INTERSECT);
+     p.setColor(it.stale?0xff66707c:it.v<=20?0xffb9474c:0xff23805d);canvas.drawPath(part,p);
+    }
+    icon(it.icon,left+21,mid,Math.min(22,bar*.7f),WHITE);
+    float edge=right-12;
+    text(it.level,edge,mid+size*.36f,size,WHITE,true,Paint.Align.RIGHT,w);
+    edge-=width(it.level,size);
+    if(it.charging){bolt(edge-size*.5f,mid,size,WHITE);edge-=size;}
+    edge=Math.min(edge,right-12-38)-8;
+    if(plan.times){text(it.time,edge,mid+4.3f,12,0xffe3e9ef,false,Paint.Align.RIGHT,60);edge-=40;}
+    if(plan.names)text(it.name,left+40,mid+5,14,WHITE,true,Paint.Align.LEFT,edge-left-40);
+   }
+  }
  }
 }

@@ -16,7 +16,7 @@ public class Main extends Activity {
  LinearLayout page,nav;
  ScrollView scroll;
  int tab,restore=-1;
- boolean expanded,dragging;
+ boolean expanded;
  String pending,drawn="";
  private final Runnable ui=this::render;
  private final Handler clock=new Handler(Looper.getMainLooper());
@@ -115,7 +115,7 @@ public class Main extends Activity {
  private String snapshot(){
   StringBuilder b=new StringBuilder().append(tab).append(expanded).append(hub.p.getInt("theme",0)).append(hub.allowed()).append(hub.canScan()).append(hub.enabled()).append(Monitor.self!=null);
   if(tab==1){for(String id:logged())b.append(hub.name(id)).append(hub.p.getString("log"+id,""));return b.toString();}
-  if(tab==2)return b.append(hub.p.getBoolean("showPhone",false)).toString();
+  if(tab==2)return b.append(hub.p.getBoolean("showPhone",false)).append(widgets()).toString();
   List<String> all=new ArrayList<>(hub.present());all.addAll(hub.devices.keySet());all.addAll(hub.past());all.add(Hub.PHONE);
   b.append(hub.visible(Hub.PHONE)).append(hub.p.getBoolean("paired",true));
   for(String id:all)b.append('|').append(hub.name(id)).append(hub.level(id)).append(hub.color(id)).append(status(id)).append(hub.error(id)).append(hub.guesses.containsKey(id)).append(busy(id));
@@ -129,7 +129,7 @@ public class Main extends Activity {
   l.sort((a,b)->Long.compare(hub.measured(b),hub.measured(a)));return l;
  }
  void render(){
-  if(isFinishing()||dragging)return;
+  if(isFinishing())return;
   String now=snapshot();
   if(now.equals(drawn))return;
   drawn=now;
@@ -202,6 +202,7 @@ public class Main extends Activity {
   LinearLayout box=card(),row=group(true);box.addView(row);
   row.addView(chip(hub.icon(id),INK));
   TextView n=flex(name(row,id,18));((LinearLayout.LayoutParams)n.getLayoutParams()).setMargins(dp(12),0,dp(12),0);
+  if(hub.charging(id)&&error.isEmpty()&&guess==null)row.addView(icon(R.drawable.ic_bolt,color,28));
   text(row,hub.level(id),36,error.isEmpty()?color:Show.GRAY).setTypeface(Typeface.DEFAULT_BOLD);
   if(guess!=null){
    String level=Show.level(guess.level,Rules.rank(guess.source)==0);
@@ -257,13 +258,10 @@ public class Main extends Activity {
   });
   LinearLayout style=card();title(style,"Оформление",18);
   button(style,amoled()?"Тема: AMOLED":"Тема: графит",false,()->{hub.p.edit().putInt("theme",amoled()?0:1).apply();hub.changed();});
-  gap(text(style,"Непрозрачность виджетов",15,SOFT),12);
-  SeekBar seek=new SeekBar(this);seek.setProgress(hub.p.getInt("alpha",90));seek.setContentDescription("Непрозрачность виджетов");style.addView(seek,new LinearLayout.LayoutParams(-1,dp(48)));
-  seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-   public void onProgressChanged(SeekBar s,int v,boolean user){if(user)hub.p.edit().putInt("alpha",v).apply();}
-   public void onStartTrackingTouch(SeekBar s){dragging=true;}
-   public void onStopTrackingTouch(SeekBar s){dragging=false;Widget.refresh(Main.this);render();}
-  });
+  LinearLayout desk=card();title(desk,"Виджеты",18);
+  Map<Integer,String> placed=widgets();
+  gap(text(desk,placed.isEmpty()?"Добавьте виджет на рабочий стол, и здесь появятся его вид и прозрачность.":"Размер меняется на рабочем столе: удерживайте виджет и потяните за край.",14,SOFT),6);
+  placed.forEach((id,label)->button(desk,label,false,()->startActivity(new Intent(this,Setup.class).putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,id))));
   LinearLayout report=card();title(report,"Диагностика",18);
   gap(text(report,"В отчёте нет имён, адресов и серийных номеров.",14,SOFT),6);
   button(report,"Сохранить отчёт TXT",false,this::export);
@@ -271,6 +269,11 @@ public class Main extends Activity {
    hub.p.edit().remove("report").apply();hub.log("=== Battery Hub "+Hub.VERSION+", журнал очищен ===");Toast.makeText(this,"Журнал очищен",Toast.LENGTH_SHORT).show();
   }).setNegativeButton("Отмена",null).show());
   TextView t=text(page,"Чтобы переименовать устройство, нажмите на его название.\nBattery Hub "+Hub.VERSION,14,SOFT);gap(t,14);t.setPadding(dp(4),0,dp(4),0);
+ }
+ Map<Integer,String> widgets(){
+  Map<Integer,String> m=new LinkedHashMap<>();
+  Widget.placed(this).forEach((id,k)->m.put(id,(Widget.list(hub,id,k)?"Список":"Дуги")+", прозрачность "+(100-Widget.alpha(hub,id))+"%"));
+  return m;
  }
  void toggle(LinearLayout l,String name,String key){
   Switch s=new Switch(this);s.setText(name);s.setTextSize(16);s.setTextColor(INK);s.setMinHeight(dp(52));

@@ -42,8 +42,7 @@ public class AppTest {
   ActivityController<Main> c=fill();Main m=c.get();String t=all(m.page);System.out.println(t);
   assertTrue(t.contains("Подключено 3 устройства"));assertTrue(t.contains("≈70%"));assertTrue(t.contains("Отключено, замер 3 ч назад"));assertFalse(t.contains(hub.name(Hub.PHONE)));
   shot(m,"main",390,844);
-  for(int k=0;k<3;k++)save(Widget.draw(hub,k),"widget"+k);
-  hub.guesses.put(GO,new Hub.Guess(50,"JBL Go 5","x"));hub.fail(MAX,"Рядом несколько AirPods Max, не могу понять, чей это заряд. Уберите вторые и повторите.",true);m.expanded=true;hub.changed();shot(m,"states",390,1100);
+  hub.guesses.put(GO,new Hub.Guess(50,"JBL Go 5","x",false));hub.fail(MAX,"Рядом несколько AirPods Max, не могу понять, чей это заряд. Уберите вторые и повторите.",true);m.expanded=true;hub.changed();shot(m,"states",390,1100);
   m.tab=1;m.render();shot(m,"history",390,844);m.tab=2;m.render();shot(m,"settings",390,1100);
   hub.p.edit().putInt("theme",1).putBoolean("showPhone",true).commit();hub.phone();m.tab=0;hub.changed();assertTrue(all(m.page).contains(hub.name(Hub.PHONE)));shot(m,"amoled",390,1200);
  }
@@ -51,6 +50,39 @@ public class AppTest {
  Main last;Activity hubMain(){return last;}
  @Test @Config(qualifiers="ru-w840dp-h900dp-xhdpi") public void fold(){Main m=fill().get();shot(m,"fold",840,900);}
 
+ List<Widget.Item> demo(){return Arrays.asList(new Widget.Item(50,"50%","JBL Go 5","07:12",R.drawable.ic_speaker,false,true),new Widget.Item(70,"≈70%","AirPods Max","07:09",R.drawable.ic_headphones,false,false),new Widget.Item(18,"18%","WH-1000XM5","07:13",R.drawable.ic_headphones,false,false),new Widget.Item(42,"42%","Часы","04:10",R.drawable.ic_watch,true,false));}
+ @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void widgetPictures(){
+  save(Widget.draw(app,demo(),false,174,196,3,100,false),"p_rings");save(Widget.draw(app,demo(),true,174,196,3,100,false),"p_bars");save(Widget.draw(app,demo(),false,358,92,3,100,false),"p_wide");
+  int[][] z={{174,92},{174,196},{264,196},{358,92},{358,196},{358,300},{130,60},{640,196}};
+  for(int l=0;l<2;l++)for(int i=0;i<z.length;i++)save(Widget.draw(app,demo(),l==1,z[i][0],z[i][1],2,75,false),"w"+l+"_"+i);
+  for(int n=0;n<4;n++)save(Widget.draw(app,demo().subList(0,n),n==3,174,196,2,20,false),"n"+n);
+  save(Widget.draw(app,demo().subList(0,2),false,358,196,2,20,true),"n4");
+ }
+ @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void widgetSetup(){
+  fill();ShadowAppWidgetManager sm=shadowOf(android.appwidget.AppWidgetManager.getInstance(app));
+  int one=sm.createWidget(Widget.rings.class,R.layout.widget),two=sm.createWidget(Widget.bars.class,R.layout.widget);
+  assertEquals(2,Widget.placed(app).size());assertEquals(90,Widget.alpha(hub,one));assertFalse(Widget.list(hub,one,0));assertTrue(Widget.list(hub,two,1));
+  Setup st=Robolectric.buildActivity(Setup.class,new Intent().putExtra("appWidgetId",one)).setup().get();assertFalse(st.isFinishing());
+  View v=((ViewGroup)st.findViewById(android.R.id.content)).getChildAt(0);int w=390*3,h=844*3;v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,w,h);Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.drawColor(0xff101114);v.draw(c);save(b,"setup");
+  click(v,"Список");assertTrue(Widget.list(hub,one,0));SeekBar k=find(v,SeekBar.class);k.setProgress(60);
+  hub.p.edit().putInt("walpha"+one,40).commit();assertEquals(90,Widget.alpha(hub,two));last.tab=2;last.render();assertTrue(all(last.page).contains("Список, прозрачность 60%"));shot(last,"settings",390,1200);
+  new Widget().onDeleted(app,new int[]{one});assertFalse(hub.p.contains("walpha"+one));
+  assertTrue(Robolectric.buildActivity(Setup.class,new Intent().putExtra("appWidgetId",999)).create().get().isFinishing());
+ }
+ <T> T find(View v,Class<T> k){if(k.isInstance(v))return k.cast(v);if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){T t=find(((ViewGroup)v).getChildAt(i),k);if(t!=null)return t;}return null;}
+ boolean click(View v,String s){if(v instanceof Button&&((Button)v).getText().toString().equals(s)){v.performClick();return true;}if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++)if(click(((ViewGroup)v).getChildAt(i),s))return true;return false;}
+ @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void charging(){
+  BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);shadowOf(d).setConnected(true);Main m=Robolectric.buildActivity(Main.class).setup().get();hub=m.hub;idle(1700);
+  Probe p=jblReady(d);p.onCharacteristicChanged(g,rx(),MODEL);p.onCharacteristicChanged(g,rx(),level(128+70));idle(0);
+  assertEquals(70,hub.value(GO));assertTrue(hub.charging(GO));assertTrue(all(m.page).contains("Заряжается"));shot(m,"charging",390,400);
+  hub.ask(GO);p=jblReady(d);p.onCharacteristicChanged(g,rx(),MODEL);p.onCharacteristicChanged(g,rx(),level(70));idle(0);assertFalse(hub.charging(GO));
+  hub.record(GO,70,Rules.JBL,true);acl(d,false,BluetoothDevice.TRANSPORT_BREDR);assertFalse("отключена",hub.charging(GO));
+ }
+ @Test public void upgradeFrom112(){
+  app.getSharedPreferences("hub",0).edit().putString("name"+GO,"JBL Go 5").putString("alias"+GO,"Кухня").putInt("v"+GO,50).putLong("t"+GO,now-3600000).putString("source"+GO,"JBL Go 5").putString("log"+GO,(now-3600000)+",50;").putInt("theme",1).putInt("alpha",70).putBoolean("alerts",false).commit();
+  BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);Main m=Robolectric.buildActivity(Main.class).setup().get();hub=m.hub;idle(5000);
+  assertEquals("Кухня",hub.name(GO));assertEquals(50,hub.value(GO));assertTrue(m.amoled());assertEquals(70,Widget.alpha(hub,7));assertTrue(all(m.page).contains("Отключено, замер 1 ч назад"));assertEquals(1,m.logged().size());
+ }
  @Test public void leCloseKeepsAudio(){
   BluetoothDevice d=dev(SONY,"WH");bond(d);shadowOf(d).setConnected(true);
   Main m=Robolectric.buildActivity(Main.class).setup().get();hub=m.hub;idle(5000);

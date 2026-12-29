@@ -18,12 +18,13 @@ final class Show {
   if(age<2*Polls.INTERVAL)return false;
   return polled||link!=Links.ON||!session;
  }
- static String note(int link,int v,long age,boolean approx,boolean stale){
+ static String note(int link,int v,long age,boolean approx,boolean stale,boolean charging){
   if(v<0)return link==Links.OFF?"Отключено, замеров нет":"Заряд пока неизвестен";
   String when="замер "+age(age);
   if(link==Links.OFF)return "Отключено, "+when;
   if(link==Links.MAYBE)return "Связь не подтверждена, "+when;
   if(stale)return "Мог устареть, "+when;
+  if(charging)return "Заряжается, "+when;
   if(v<=20)return "Низкий заряд, "+when;
   return "З"+when.substring(1)+(approx?", точность 10%":"");
  }
