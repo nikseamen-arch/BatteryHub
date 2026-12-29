@@ -45,10 +45,13 @@ final class Probe extends BluetoothGattCallback {
   piped=true;Aap aap=new Aap();
   pipe=new Pipe(m->hub.h.post(()->hub.log(m)),b->hub.h.post(()->{
    if(!alive()||pipe==null)return;
-   boolean ok=aap.accept(b);hub.log("AAP "+aap.detail);
+   boolean ok=aap.accept(b);String extra="";
+   // Ответ на приветствие и режим шума личных данных не содержат
+   if(Aap.code(b)<0||Aap.code(b)==9)for(int i=0;i<Math.min(b.length,18);i++)extra+=String.format(" %02x",b[i]);
+   hub.log("AAP "+aap.detail+extra);
    if(ok){target=id;success(Rules.AIRPODS,aap.level,aap.charging);}
   }),()->hub.h.post(this::air));
-  pipe.start(hub,original);later(()->{if(pipe!=null)pipe.again();},4500);later(this::air,9000);
+  pipe.start(hub,original);later(this::air,15000);
  }
  private void air(){
   if(!alive()||pipe==null)return;
@@ -67,7 +70,11 @@ final class Probe extends BluetoothGattCallback {
    if(mode==1){
     filters.add(new ScanFilter.Builder().setServiceData(new ParcelUuid(Hub.uuid("fddf")),new byte[]{104,33}).build());
     filters.add(new ScanFilter.Builder().setManufacturerData(87,new byte[]{104,33}).build());
-   }else filters.add(new ScanFilter.Builder().setManufacturerData(76,new byte[]{7}).build());
+   }else{
+    // Samsung с коротким фильтром не отдаёт пакеты Apple, нужны все 27 байт с маской
+    byte[] want=new byte[27],mask=new byte[27];want[0]=7;want[1]=25;mask[0]=mask[1]=-1;
+    filters.add(new ScanFilter.Builder().setManufacturerData(76,want,mask).build());
+   }
    scanner.startScan(filters,new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),callback);
    later(this::select,6000);
   }catch(Exception e){

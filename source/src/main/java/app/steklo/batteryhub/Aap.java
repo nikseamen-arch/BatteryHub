@@ -7,6 +7,8 @@ final class Aap {
  static final byte[] HELLO={0,0,4,0,1,0,2,0,0,0,0,0,0,0,0,0};
  /** Просьба присылать состояние: заряд, режим шума и другое. Настройки не меняет. */
  static final byte[] LISTEN={4,0,4,0,15,0,-1,-1,-1,-1};
+ /** Сообщает возможности телефона. Отправляем, только если на первую просьбу заряд не пришёл. */
+ static final byte[] ABILITIES={4,0,4,0,77,0,-1,0,0,0,0,0,0,0};
  static final int SINGLE=1, CHARGING=1, ABSENT=4;
  int level=-1;
  boolean charging;

@@ -26,9 +26,9 @@ class Pipe {
     link=opener!=null?opener.open(hub.adapter(),d):socket(hub,d);
     if(done){close();return;}
     link.connect();log.accept("AAP connected");
-    OutputStream o=link.out();o.write(Aap.HELLO);o.flush();Thread.sleep(200);o.write(Aap.LISTEN);o.flush();
+    new Thread(this::talk,"aap-out").start();
     InputStream in=link.in();byte[] b=new byte[4096];
-    for(int n;!done&&(n=in.read(b))>=0;)if(n>0)packet.accept(java.util.Arrays.copyOf(b,n));
+    for(int n;!done&&(n=in.read(b))>=0;)if(n>0){heard();packet.accept(java.util.Arrays.copyOf(b,n));}
     if(!done)log.accept("AAP closed by headphones");
    }catch(Throwable e){
     // Сообщение ошибки может содержать адрес устройства
@@ -37,9 +37,22 @@ class Pipe {
    close();if(!done)closed.run();
   },"aap").start();
  }
- /** Повтор просьбы, если наушники промолчали. */
- void again(){new Thread(()->{try{Link l=link;if(l!=null&&!done){OutputStream o=l.out();o.write(Aap.LISTEN);o.flush();log.accept("AAP asked again");}}catch(Exception ignored){}},"aap2").start();}
- void stop(){done=true;close();}
+ private boolean answered;
+ private synchronized void heard(){if(!answered){answered=true;log.accept("AAP answered");notifyAll();}}
+ private synchronized boolean pause(boolean hello)throws InterruptedException{
+  if(hello){if(!answered&&!done)wait(1000);}else if(!done)wait(2000);
+  return answered;
+ }
+ /** Приветствие сразу после подключения может потеряться: повторяем до ответа, потом просим заряд. */
+ private void talk(){
+  try{
+   OutputStream o=link.out();boolean ok=false;int tries=0;
+   while(!done&&!ok&&tries<6){o.write(Aap.HELLO);o.flush();tries++;ok=pause(true);}
+   log.accept("AAP hello x"+tries+" answered="+ok);
+   for(int i=0;!done&&i<3;i++){if(i>0){o.write(Aap.ABILITIES);o.flush();}o.write(Aap.LISTEN);o.flush();pause(false);}
+  }catch(Exception e){if(!done)log.accept("AAP write "+e.getClass().getSimpleName());}
+ }
+ void stop(){done=true;close();synchronized(this){notifyAll();}}
  private void close(){Link l=link;if(l!=null)try{l.close();}catch(IOException ignored){}}
 
  /** Публичного способа открыть этот канал в Android нет, поэтому скрытые конструкторы BluetoothSocket, новые первыми. */
