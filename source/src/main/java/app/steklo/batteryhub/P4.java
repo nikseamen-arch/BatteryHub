@@ -18,6 +18,17 @@ final class P4 {
   if(!allowed(field,v))throw new IllegalArgumentException();
   return new byte[]{0,(byte)221,2,0,1,0,5,0,(byte)field,(byte)(field>>8),1,0,(byte)v};
  }
+ /** Готовые стили эквалайзера Go 5: Signature, Vocal, Energetic, Chill. */
+ static final int[] STYLES={0x80,0x02,0x82,0x85};
+ static final int FILTER_SIZE=141;
+ static boolean filters(byte[] x){if(x==null||x.length!=FILTER_SIZE)return false;for(int s:STYLES)if((x[0]&255)==s)return true;return false;}
+ /** Стиль отправляется ровно теми байтами, которые колонка сообщила при его выборе в приложении JBL. */
+ static byte[] style(byte[] x){
+  if(!filters(x))throw new IllegalArgumentException();
+  byte[] a=new byte[12+x.length];int n=x.length+4;
+  a[1]=(byte)221;a[2]=2;a[4]=1;a[6]=(byte)n;a[7]=(byte)(n>>8);a[8]=(byte)FILTERS;a[9]=(byte)(FILTERS>>8);a[10]=(byte)x.length;a[11]=(byte)(x.length>>8);
+  System.arraycopy(x,0,a,12,x.length);return a;
+ }
  /** Поля одиночного успешного ответа (cmd 1 или 3). Пусто, если ответ повреждён или с ошибкой. */
  static java.util.Map<Integer,byte[]> fields(byte[] a){
   java.util.Map<Integer,byte[]> m=new java.util.LinkedHashMap<>();

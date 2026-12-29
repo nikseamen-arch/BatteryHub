@@ -10,6 +10,7 @@ import android.widget.*;
 public class Remote extends Screen {
  private static final int[] CODES={0x89,0x88,0x8b,0x8c}, ICONS={R.drawable.fx_bounce,R.drawable.fx_loop,R.drawable.fx_switch,R.drawable.fx_freeze};
  private static final String[] NAMES={"Отскок","Петля","Переключение","Заморозка"};
+ private static final String[] STYLE_NAMES={"Signature","Vocal","Energetic","Chill"};
  private String id,drawn="";
  /** В отчёте видно, закрыл ли экран жест «Назад». */
  @Override public void onBackPressed(){hub.log("SCREEN back");super.onBackPressed();}
@@ -29,8 +30,7 @@ public class Remote extends Screen {
   render();
  }
  public void onStop(){
-  // В тестовой сборке при включённом мониторинге канал остаётся открыт, чтобы записать стили из приложения JBL
-  boolean record=getPackageName().endsWith(".debug")&&Monitor.self!=null&&!isFinishing();
+  boolean record=hub.speaker!=null&&hub.speaker.recording;
   if(!isChangingConfigurations()&&!record&&hub.speaker!=null)hub.speaker.close();
   if(hub.ui==ui)hub.ui=null;
   if(!isChangingConfigurations())hub.stop();
@@ -39,7 +39,7 @@ public class Remote extends Screen {
  }
  private static int value(Speaker s,int field){Integer v=s.values.get(field);return v==null?-1:v;}
  private int mode=-1;
- private TextView state,level,eq,undo;private Switch light,boost;private LinearLayout message;private TextView head,body;private Button action;
+ private TextView state,level,eq,undo,record;private final View[] styles=new View[4];private Switch light,boost;private LinearLayout message;private TextView head,body;private Button action;
  private final View[] effects=new View[4];
  private final java.util.List<View> controls=new java.util.ArrayList<>();
  private boolean filling;
@@ -71,13 +71,21 @@ public class Remote extends Screen {
   }
   LinearLayout play=card();controls.add(play);
   boost=toggle(play,"Playtime Boost","Дольше играет от батареи",v->hub.speaker.set(P4.BOOST,v?1:0));
-  if(getPackageName().endsWith(".debug")){LinearLayout e=card();controls.add(e);title(e,"Эквалайзер: запись для разбора",18);eq=text(e,"",14,SOFT);gap(eq,6);}
+  LinearLayout e=card();controls.add(e);title(e,"Эквалайзер",18);
+  for(int i=0;i<4;i+=2){
+   LinearLayout pair=group(true);e.addView(pair,new LinearLayout.LayoutParams(-1,-2));gap(pair,i==0?10:8);
+   for(int k=i;k<i+2;k++){
+    int code=P4.STYLES[k];styles[k]=effect(STYLE_NAMES[k],0);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(k>i)lp.leftMargin=dp(8);pair.addView(styles[k],lp);
+    tap(styles[k],()->{if(hub.speaker!=null)hub.speaker.style(code);});
+   }
+  }
+  eq=text(e,"",14,SOFT);gap(eq,10);record=button(e,"",false,this::record);
   undo=button(page,"Вернуть как было",false,()->{if(hub.speaker!=null)hub.speaker.undo();});controls.add(undo);
  }
  void render(){
   Speaker s=hub.speaker;if(isFinishing()||s==null)return;
   if(state==null)build();
-  String now=s.state+s.note+s.values+s.start+s.styles+hub.level(id)+hub.color(id)+(Monitor.self!=null);
+  String now=s.recording+""+s.state+s.note+s.values+s.start+s.styles+hub.level(id)+hub.color(id)+(Monitor.self!=null);
   if(now.equals(drawn))return;
   drawn=now;boolean ready=s.state==Speaker.READY;
   state.setText(s.note);state.setTextColor(s.state==Speaker.READY&&s.refused?0xffff8a8a:s.busy()?INK:SOFT);
@@ -94,8 +102,21 @@ public class Remote extends Screen {
   filling=true;light.setChecked(on>0);boost.setChecked(extra==1);filling=false;
   light.setEnabled(ready&&on>=0);boost.setEnabled(ready&&extra>=0);
   for(int k=0;k<4;k++){paint(effects[k],on>0&&fx==CODES[k]);effects[k].setEnabled(ready&&on>0);effects[k].setAlpha(on==0?.45f:1);}
-  if(eq!=null)eq.setText("Сейчас стиль "+(value(s,P4.STYLE)<0?"—":String.format("%02X",value(s,P4.STYLE)))+". Записано стилей: "+s.styles.size()+". "+(Monitor.self==null?"Сначала включите мониторинг в настройках.":"Не закрывая этот экран, перейдите в приложение JBL и нажмите стили по порядку."));
+  int style=value(s,P4.STYLE),have=0;
+  for(int k=0;k<4;k++){boolean ok=s.canStyle(P4.STYLES[k]);if(Speaker.saved(hub,P4.STYLES[k])!=null)have++;paint(styles[k],style==P4.STYLES[k]);styles[k].setEnabled(ready&&ok&&!s.recording);styles[k].setAlpha(ok||style==P4.STYLES[k]?1:.45f);}
+  eq.setVisibility(have==4&&!s.recording?View.GONE:View.VISIBLE);
+  eq.setText(s.recording?"Записано "+s.styles.size()+" из 4. Откройте приложение JBL и нажмите Vocal, Energetic, Chill, Signature с паузой 10 секунд. Счётчик виден и в шторке.":"Приложению нужно один раз запомнить стили вашей колонки. Записано "+have+" из 4.");
+  record.setText(s.recording?"Закончить запись":have==4?"Записать стили заново":"Записать стили");record.setEnabled(ready);
   undo.setEnabled(ready&&s.changed());undo.setAlpha(undo.isEnabled()?1:.5f);
+ }
+ private void record(){
+  Speaker s=hub.speaker;if(s==null)return;
+  if(s.recording){s.recording=false;hub.log("RECORD stop "+s.styles.size());}
+  else{
+   if(Monitor.self==null)try{startForegroundService(new android.content.Intent(this,Monitor.class));}catch(IllegalStateException|SecurityException e){hub.log("FGS "+e.getClass().getSimpleName());}
+   s.styles.clear();s.recording=true;hub.log("RECORD start");
+  }
+  drawn="";hub.changed();
  }
  private interface Change{void to(boolean on);}
  private Switch toggle(LinearLayout box,String name,String hint,Change c){
@@ -110,8 +131,10 @@ public class Remote extends Screen {
   row.addView(s);return s;
  }
  private View effect(String name,int res){
-  LinearLayout l=group(true);l.setMinimumHeight(dp(58));l.setPadding(dp(12),dp(6),dp(8),dp(6));l.setClickable(true);l.addView(icon(res,INK,24));
-  TextView t=title(l,name,15);((LinearLayout.LayoutParams)t.getLayoutParams()).leftMargin=dp(9);paint(l,false);return l;
+  LinearLayout l=group(true);l.setMinimumHeight(dp(58));l.setPadding(dp(12),dp(6),dp(8),dp(6));l.setClickable(true);
+  ImageView i=icon(res==0?R.drawable.ic_settings:res,INK,24);l.addView(i);TextView t=title(l,name,15);((LinearLayout.LayoutParams)t.getLayoutParams()).leftMargin=dp(res==0?0:9);
+  if(res==0){i.setVisibility(View.GONE);l.setGravity(Gravity.CENTER);l.setMinimumHeight(dp(48));}
+  paint(l,false);return l;
  }
  private void paint(View v,boolean on){
   if(v.getTag()!=null&&(Boolean)v.getTag()==on)return;

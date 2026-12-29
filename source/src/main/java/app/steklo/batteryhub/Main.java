@@ -220,7 +220,7 @@ public class Main extends Screen {
    else requestPermissions(new String[]{CONNECT,SCAN,NOTIFY},2);
   });
   LinearLayout speaker=card();title(speaker,"Управление JBL Go 5",18);
-  gap(text(speaker,"Подсветка и Playtime Boost. Приложение меняет настройки колонки только по вашему нажатию.",14,SOFT),6);
+  gap(text(speaker,"Подсветка, эквалайзер и Playtime Boost. Приложение меняет настройки колонки только по вашему нажатию.",14,SOFT),6);
   toggle(speaker,"Включить управление","remote");
   LinearLayout style=card();title(style,"Оформление",18);
   button(style,amoled()?"Тема: AMOLED":"Тема: графит",false,()->{hub.p.edit().putInt("theme",amoled()?0:1).apply();hub.changed();});

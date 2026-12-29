@@ -196,6 +196,7 @@ public class AppTest {
  /** Имитация не знает новых вызовов Android 13, дополняем её. */
  @Implements(BluetoothGatt.class) public static class Gatt extends ShadowBluetoothGatt{
   byte[] last;@RealObject BluetoothGatt me;
+  @Implementation protected boolean requestMtu(int n){getGattCallback().onMtuChanged(me,256,0);return true;}
   @Implementation protected boolean setCharacteristicNotification(BluetoothGattCharacteristic c,boolean on){return true;}
   @Implementation protected int writeDescriptor(BluetoothGattDescriptor d,byte[] v){getGattCallback().onDescriptorWrite(me,d,0);return 0;}
   @Implementation protected int writeCharacteristic(BluetoothGattCharacteristic c,byte[] v,int type){last=v;return 0;}
@@ -208,8 +209,11 @@ public class AppTest {
   if(cmd==1){
    if(f==4)s.onCharacteristicChanged(sg,rx(),MODEL);else if(f==13)s.onCharacteristicChanged(sg,rx(),level(100));
    else if(box.containsKey(f))s.onCharacteristicChanged(sg,rx(),frame(1,f,box.get(f)));
+  }else if(f==P4.FILTERS){sets++;assertEquals(153,w.length);byte[] x=Arrays.copyOfRange(w,12,153);assertTrue(Arrays.equals(eqOf(x[0]&255),x));s.onCharacteristicChanged(sg,rx(),b(0,221,2,0,1,0,2,0,0,0));if(!stubborn){box.put(0x0e01,x[0]&255);note(x[0]&255);}
   }else{sets++;int v=w[12]&255;assertTrue(P4.allowed(f,v));s.onCharacteristicChanged(sg,rx(),b(0,221,2,0,1,0,2,0,0,0));if(!stubborn){box.put(f,v);s.onCharacteristicChanged(sg,rx(),frame(3,f,v));}}
  }
+ static byte[] eqOf(int style){byte[] x=new byte[141];x[0]=(byte)style;for(int i=1;i<141;i++)x[i]=(byte)(style*7+i*31);return x;}
+ void note(int style){byte[] x=eqOf(style),y=Arrays.copyOf(b(0,221,3,0,1,0,147,0,0,0,0x7e,14,141,0),155);System.arraycopy(x,0,y,14,141);hub.speaker.onCharacteristicChanged(sg,rx(),y);}
  static byte[] frame(int cmd,int f,int v){return b(0,221,cmd,0,1,0,7,0,0,0,f&255,f>>8,1,0,v);}
  void live(int ms){for(int i=0;i<ms;i+=50){idle(50);if(hub.speaker!=null&&sg!=null)answer();}}
  Remote control(String bind){
@@ -234,6 +238,17 @@ public class AppTest {
   stubborn=true;s.set(P4.EFFECT,0x88);live(4000);assertTrue(s.refused);assertEquals(Speaker.READY,s.state);assertEquals(0x89,(int)s.values.get(P4.EFFECT));shot(r,"control3");
   stubborn=false;s.onConnectionStateChange(sg,8,0);idle(100);assertEquals("Восстанавливаю связь…",s.note);assertEquals(0x89,(int)s.values.get(P4.EFFECT));for(int i=0;i<120;i++){idle(100);feed();answer();}assertEquals(Speaker.READY,s.state);
   shadowOf(a).setState(BluetoothAdapter.STATE_OFF);shadowOf(a).setEnabled(false);hub.scan();assertEquals(Speaker.FAILED,s.state);shot(r,"control4");
+ }
+ @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi",shadows=AppTest.Gatt.class) public void equalizer(){
+  ServiceController<Monitor> m=Robolectric.buildService(Monitor.class).create().startCommand(0,1);hub=m.get().hub;
+  BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);ActivityController<Remote> c;Remote r=control("11:00:00:00:00:01");Speaker s=hub.speaker;
+  s.style(0x82);live(500);assertEquals("без записи не отправляем",0,sets);shot(r,"eq0");
+  press(r.page,"Записать стили");assertTrue(s.recording);r.onStop();assertNotNull("экран закрыт, запись идёт",hub.speaker);
+  for(int k:new int[]{0x02,0x82,0x85,0x80}){box.put(0x0e01,k);note(k);live(300);}
+  assertEquals(4,s.styles.size());for(int k:P4.STYLES)assertTrue(Arrays.equals(eqOf(k),Speaker.saved(hub,k)));
+  String n=shadowOf(shadowOf(app.getSystemService(NotificationManager.class)).getNotification(1)).getContentText().toString();assertTrue(n,n.contains("4 из 4"));
+  r.onStart();r.render();press(r.page,"Закончить запись");shot(r,"eq1");press(r.page,"Vocal");live(2500);assertEquals(2,(int)box.get(0x0e01));assertEquals(1,sets);assertEquals("Колонка приняла",s.note);assertTrue(s.changed());
+  press(r.page,"Вернуть как было");live(3000);assertEquals(0x80,(int)box.get(0x0e01));assertFalse(s.changed());m.destroy();
  }
  @Test @Config(shadows=AppTest.Gatt.class) public void controlOnlyConfirmed(){
   Remote r=control("");assertEquals(Speaker.UNKNOWN,hub.speaker.state);assertEquals(0,sets);assertNotNull(hub.guess(GO));hub.speaker.set(P4.LIGHT,0);live(1000);assertEquals(0,sets);

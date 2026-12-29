@@ -8,12 +8,14 @@ import java.util.*;
 /** Канал управления подтверждённой JBL Go 5, пока открыт её экран. Каждая запись проверяется чтением. */
 final class Speaker extends BluetoothGattCallback {
  static final int SEARCH=0, READY=1, SENDING=2, FAILED=3, UNKNOWN=4;
- private static final class Op{final int field,value;final boolean set;int tries;Op(int f,int v,boolean s){field=f;value=v;set=s;}}
+ private static final class Op{final int field,value;final boolean set;byte[] raw;int tries;Op(int f,int v,boolean s){field=f;value=v;set=s;}}
  final Hub hub;final String id;
  final Map<Integer,Integer> values=new HashMap<>();
  /** Что стояло при открытии экрана. */
  final Map<Integer,Integer> start=new HashMap<>();
  final Set<Integer> styles=new LinkedHashSet<>();
+ /** Идёт запись стилей: канал живёт и без экрана. */
+ boolean recording;private int mtu=23;
  int state=SEARCH;String note="Ищу колонку…";boolean refused;
  private final Object token=new Object();
  private final Deque<Op> ops=new ArrayDeque<>();
@@ -87,7 +89,7 @@ final class Speaker extends BluetoothGattCallback {
   hub.log("CONTROL "+text+" state="+state);boolean was=known&&hub.enabled()&&hub.link(id)!=Links.OFF;
   drop();now=null;ops.clear();
   // Короткий обрыв не выкидывает с экрана: дважды подключаемся сами
-  if(was&&again++<2){show(SEARCH,"Восстанавливаю связь…");later(()->connect(true),1200);return;}
+  if(was&&again++<(recording?20:2)){show(SEARCH,"Восстанавливаю связь…");later(()->connect(true),1200);return;}
   again=0;show(FAILED,text);
  }
  void lost(){fail("Нет связи с колонкой");}
@@ -106,7 +108,7 @@ final class Speaker extends BluetoothGattCallback {
   if(s!=0||v==null){fail("Колонка не открыла управление");return;}
   if(!g.requestMtu(517))subscribe(g);else later(()->run(g,()->subscribe(g)),2500);
  });}
- public void onMtuChanged(BluetoothGatt g,int mtu,int s){run(g,()->subscribe(g));}
+ public void onMtuChanged(BluetoothGatt g,int size,int s){run(g,()->{mtu=size;subscribe(g);});}
  private void subscribe(BluetoothGatt g){
   if(send!=null)return;
   BluetoothGattService v=g.getService(Probe.jbl(0));
@@ -132,13 +134,23 @@ final class Speaker extends BluetoothGattCallback {
    for(Map.Entry<Integer,byte[]> e:f.entrySet()){
     byte[] x=e.getValue();
     if(x.length==1&&e.getKey()!=2){fresh|=!Integer.valueOf(x[0]&255).equals(values.put(e.getKey(),x[0]&255));}
-    if(e.getKey()==P4.FILTERS&&x.length>1&&styles.add(x[0]&255)){hub.log("EQ "+hex(x));fresh=true;}
+    if(e.getKey()==P4.FILTERS&&P4.filters(x)){
+     int style=x[0]&255;hub.log(String.format("STYLE %02x",style));values.put(P4.STYLE,style);fresh=true;
+     if(styles.add(style)){hub.log("EQ "+hex(x));hub.p.edit().putString("eq"+style,hex(x)).apply();}
+    }
    }
    if(now!=null&&!now.set&&f.containsKey(now.field))done();
    else if(fresh)hub.changed();
   });
  }
  private static String hex(byte[] a){StringBuilder s=new StringBuilder();for(byte x:a)s.append(String.format("%02x",x));return s.toString();}
+ private static byte[] bytes(String s){
+  if(s.length()%2!=0)return null;byte[] b=new byte[s.length()/2];
+  try{for(int i=0;i<b.length;i++)b[i]=(byte)Integer.parseInt(s.substring(2*i,2*i+2),16);}catch(NumberFormatException e){return null;}
+  return b;
+ }
+ /** Записанный стиль или null. */
+ static byte[] saved(Hub hub,int style){byte[] b=bytes(hub.p.getString("eq"+style,""));return P4.filters(b)&&(b[0]&255)==style?b:null;}
  private void meet(int level){
   known=true;hub.log("CONTROL level="+level);boolean same=target.equals(id);String bound=hub.p.getString("bind"+id,"");
   if(Rules.bind(same,!bound.isEmpty(),target.equals(bound),hub.crowd(id),hub.value(id),hub.age(id),level)!=Rules.WRITE){
@@ -155,13 +167,13 @@ final class Speaker extends BluetoothGattCallback {
   if(closed||gatt==null||now!=null)return;
   now=ops.poll();
   if(now==null){
-   if(start.isEmpty())for(int f:new int[]{P4.LIGHT,P4.EFFECT,P4.BOOST})if(values.containsKey(f))start.put(f,values.get(f));
+   if(start.isEmpty())for(int f:new int[]{P4.LIGHT,P4.EFFECT,P4.BOOST,P4.STYLE})if(values.containsKey(f))start.put(f,values.get(f));
    if(!ops.isEmpty())return;
    again=0;hub.log("CONTROL ready "+values);show(READY,refused?"Колонка не приняла настройку":state==SENDING?"Колонка приняла":"Подключена");return;
   }
   Op op=now;
   if(op.set)hub.log(String.format("SET %04x=%02x",op.field,op.value));
-  int rc=put(op.set?P4.set(op.field,op.value):P4.get(op.field));
+  int rc=put(!op.set?P4.get(op.field):op.raw!=null?P4.style(op.raw):P4.set(op.field,op.value));
   if(rc!=0){
    now=null;
    if(++op.tries<4){ops.addFirst(op);later(this::step,350);}else fail("Колонка не ответила");
@@ -195,7 +207,14 @@ final class Speaker extends BluetoothGattCallback {
   if(state!=READY||!P4.allowed(field,v)||Integer.valueOf(v).equals(values.get(field)))return;
   refused=false;queue(field,v);show(SENDING,"Отправляю…");step();
  }
- boolean changed(){for(Map.Entry<Integer,Integer> e:start.entrySet())if(!e.getValue().equals(values.get(e.getKey())))return true;return false;}
+ /** Стиль эквалайзера, только если он записан и длинная команда проходит целиком. */
+ boolean canStyle(int style){return mtu>=12+P4.FILTER_SIZE+3&&saved(hub,style)!=null;}
+ private void queueStyle(int style){Op o=new Op(P4.STYLE,style,true);o.raw=saved(hub,style);ops.add(o);ops.add(new Op(P4.STYLE,style,false));}
+ void style(int style){
+  if(state!=READY||!canStyle(style)||Integer.valueOf(style).equals(values.get(P4.STYLE)))return;
+  refused=false;queueStyle(style);show(SENDING,"Отправляю…");step();
+ }
+ boolean changed(){for(Map.Entry<Integer,Integer> e:start.entrySet())if(!e.getValue().equals(values.get(e.getKey()))&&(e.getKey()!=P4.STYLE||canStyle(e.getValue())))return true;return false;}
  void undo(){
   if(state!=READY||!changed())return;
   refused=false;
@@ -203,6 +222,7 @@ final class Speaker extends BluetoothGattCallback {
   // Эффект возвращаем при включённом свете, выключаем в самом конце
   if(light!=null&&light!=0&&!light.equals(values.get(P4.LIGHT))&&P4.allowed(P4.LIGHT,light))queue(P4.LIGHT,light);
   for(int f:new int[]{P4.EFFECT,P4.BOOST}){Integer v=start.get(f);if(v!=null&&!v.equals(values.get(f))&&P4.allowed(f,v))queue(f,v);}
+  Integer style=start.get(P4.STYLE);if(style!=null&&!style.equals(values.get(P4.STYLE))&&canStyle(style))queueStyle(style);
   if(light!=null&&light==0&&!light.equals(values.get(P4.LIGHT)))queue(P4.LIGHT,0);
   if(ops.isEmpty())return;
   show(SENDING,"Возвращаю…");step();

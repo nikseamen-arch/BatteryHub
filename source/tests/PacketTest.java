@@ -40,6 +40,8 @@ class PacketTest {
   check(0x8c,P4.fields(b(0,221,3,0,1,0,7,0,0,0,0x40,13,1,0,0x8c)).get(P4.EFFECT)[0]&255);
   check(0,P4.fields(b(0,221,3,0,1,0,7,0,0,0,0x40,13,9,0,0x8c)).size());check(0,P4.fields(b(0,221,1,0,1,0,7,0,1,0,0x40,13,1,0,0x8c)).size());
   check(0,P4.written(b(0,221,2,0,1,0,2,0,0,0)));check(3,P4.written(b(0,221,2,0,1,0,2,0,3,0)));check(-1,P4.written(b(0,221,1,0,1,0,2,0,0,0)));
+  byte[] eq=new byte[141];eq[0]=(byte)0x82;eq[140]=7;byte[] w=P4.style(eq);check(153,w.length);same(b(0,221,2,0,1,0,0x91,0,0x7e,14,0x8d,0,0x82),java.util.Arrays.copyOf(w,13));check(7,w[152]);
+  eq[0]=(byte)0x81;for(byte[] bad:new byte[][]{eq,new byte[140],null})try{P4.style(bad);throw new AssertionError("allowed");}catch(IllegalArgumentException e){n++;}
   System.out.println(n+" packet checks passed");
  }
 }

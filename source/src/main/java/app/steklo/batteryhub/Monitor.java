@@ -23,6 +23,7 @@ public class Monitor extends Service {
    line.append(text);
    style.addLine(hub.value(id)<0?text:text+(hub.charging(id)?", заряжается":"")+(hub.stale(id)?", старый замер в ":", замер в ")+hub.clock(id));
   }
+  if(hub.speaker!=null&&hub.speaker.recording){line.insert(0,"Запись эквалайзера: "+hub.speaker.styles.size()+" из 4   ");style.addLine("Запись эквалайзера: "+hub.speaker.styles.size()+" из 4");}
   if(ids.isEmpty()){line.append("Ничего не подключено");style.addLine(line);}
   return base("monitor").setContentTitle("Заряд устройств").setContentText(line).setStyle(style).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).build();
  }
