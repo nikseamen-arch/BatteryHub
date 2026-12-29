@@ -40,8 +40,10 @@ public class AppTest {
 
  @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void screens(){
   ActivityController<Main> c=fill();Main m=c.get();String t=all(m.page);System.out.println(t);
-  assertTrue(t.contains("Подключено 3 устройства"));assertTrue(t.contains("≈70%"));assertTrue(t.contains("Отключено, замер 3 ч назад"));assertFalse(t.contains(hub.name(Hub.PHONE)));
-  shot(m,"main",390,844);
+  assertTrue(t.contains("Подключено 3 устройства"));assertTrue(t.contains("≈70%"));assertFalse("неподключённые свёрнуты",t.contains("Часы"));assertTrue(t.contains("Другие сопряжённые: 2"));assertFalse(t.contains(hub.name(Hub.PHONE)));
+  shot(m,"main",390,844);m.expanded=true;m.render();t=all(m.page);assertTrue(t.contains("Часы")&&t.contains("Замер 3 ч назад")&&t.contains("Заряд неизвестен"));shot(m,"others",390,844);
+  // Одна кнопка обновления ставит в очередь всё подключённое
+  View all=byText(m.page,"Обновить заряд всех устройств");assertNotNull(all);all.performClick();for(String id:new String[]{GO,MAX})assertTrue(id,m.busy(id));assertFalse("заряд приходит от Android",m.busy(SONY));assertFalse(m.busy(WATCH));if(hub.active!=null)hub.active.cancel();hub.polls.clear();
   hub.guesses.put(GO,new Hub.Guess(50,"JBL Go 5","x",false));hub.fail(MAX,"Рядом несколько AirPods Max, не могу понять, чей это заряд. Уберите вторые и повторите.",true);m.expanded=true;hub.changed();shot(m,"states",390,1100);
   m.tab=1;m.render();shot(m,"settings",390,1100);
   hub.p.edit().putInt("theme",1).putBoolean("showPhone",true).commit();hub.phone();m.tab=0;hub.changed();assertTrue(all(m.page).contains(hub.name(Hub.PHONE)));shot(m,"amoled",390,1200);
@@ -81,7 +83,7 @@ public class AppTest {
  @Test public void upgradeFrom112(){
   app.getSharedPreferences("hub",0).edit().putString("name"+GO,"JBL Go 5").putString("alias"+GO,"Кухня").putInt("v"+GO,50).putLong("t"+GO,now-3600000).putString("source"+GO,"JBL Go 5").putString("log"+GO,(now-3600000)+",50;").putInt("theme",1).putInt("alpha",70).putBoolean("alerts",false).commit();
   BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);Main m=Robolectric.buildActivity(Main.class).setup().get();hub=m.hub;idle(5000);
-  assertEquals("Кухня",hub.name(GO));assertEquals(50,hub.value(GO));assertTrue(m.amoled());assertEquals(70,Widget.alpha(hub,7));assertTrue(all(m.page).contains("Отключено, замер 1 ч назад"));assertEquals(1,hub.past().size());
+  assertEquals("Кухня",hub.name(GO));assertEquals(50,hub.value(GO));assertTrue(m.amoled());assertEquals(70,Widget.alpha(hub,7));assertTrue(all(m.page).contains("Замер 1 ч назад"));assertEquals(1,hub.past().size());
  }
  @Test public void leCloseKeepsAudio(){
   BluetoothDevice d=dev(SONY,"WH");bond(d);shadowOf(d).setConnected(true);
@@ -261,8 +263,12 @@ public class AppTest {
   Remote r=control("");assertEquals(Speaker.UNKNOWN,hub.speaker.state);assertEquals(0,sets);assertNotNull(hub.guess(GO));hub.speaker.set(P4.LIGHT,0);live(1000);assertEquals(0,sets);
  }
  @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void controlEntry(){
-  Main m=fill().get();assertFalse(all(m.page).contains("Управление"));hub.p.edit().putBoolean("remote",true).commit();hub.changed();assertTrue(all(m.page).contains("Управление"));assertFalse(all(m.nav).contains("История"));shot(m,"main",390,844);
-  press(m.page,"Управление");assertEquals(Remote.class.getName(),shadowOf(m).getNextStartedActivity().getComponent().getClassName());
+  Main m=fill().get();assertNull(m.page.findViewWithTag("open"));View c=card(m,"JBL Go 5");assertFalse(c.isClickable()&&c.hasOnClickListeners());
+  hub.p.edit().putBoolean("remote",true).commit();hub.changed();assertNotNull(m.page.findViewWithTag("open"));assertFalse(all(m.page).contains("Управление"));assertFalse(all(m.nav).contains("История"));shot(m,"main",390,844);
+  c=card(m,"JBL Go 5");assertTrue(c.getContentDescription().toString().endsWith("Открыть управление"));c.performClick();assertEquals(Remote.class.getName(),shadowOf(m).getNextStartedActivity().getComponent().getClassName());
+  View s=card(m,"WH-1000XM5");assertFalse("управлять нечем",s.hasOnClickListeners());assertTrue(s.performLongClick());assertNotNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+  // У карточки с ошибкой своя кнопка, управление не открывается
+  hub.fail(GO,"Колонка не ответила.",true);hub.changed();assertNotNull(find(m.page,"Повторить"));assertFalse(card(m,"JBL Go 5").hasOnClickListeners());shot(m,"error",390,844);
   Bundle b=new Bundle();b.putInt("tab",2);Main again=Robolectric.buildActivity(Main.class).setup(b).get();assertTrue(all(again.page).contains("Отображение"));
  }
  void feed(){Speaker q=hub.speaker;if(q==null)return;
@@ -373,7 +379,7 @@ public class AppTest {
   try{
    Main m=open();hub.p.edit().putBoolean("remote",true).putString("alias"+MAX,"AirPods Pro").commit();idle(2000);real(800);
    assertEquals(3,Probe.kind(hub,MAX));assertEquals(hub.p.getString("report",""),82,hub.value(MAX));assertEquals("Л 84%  П 82%  Кейс 60%",hub.split(MAX));assertTrue(m.remote(MAX));
-   String text=all(m.page);for(String w:new String[]{"Левый","Правый","Кейс","84%","82%","60%","Управление"})assertTrue(text,text.contains(w));shotPage(m,"pro0");
+   String text=all(m.page);for(String w:new String[]{"Левый","Правый","Кейс","84%","82%","60%"})assertTrue(text,text.contains(w));shotPage(m,"pro0");
    // Кейс закрыт: прошлое значение остаётся, но серое; левый заряжается
    ShadowSystemClock.advanceBy(3,TimeUnit.SECONDS);Thread.sleep(2100);
    pods[0]=new Pods();pods[0].cells=duo(90,1,82,2,0,4);hub.ask(MAX);real(900);long[][] a=hub.parts(MAX);
@@ -390,4 +396,6 @@ public class AppTest {
   }finally{Pipe.opener=null;}
   assertEquals(1,Probe.byName("JBL Go 5"));assertEquals(2,Probe.byName("AirPods Max — Никита"));assertEquals(3,Probe.byName("AirPods Pro"));assertEquals(0,Probe.byName("WH-1000XM5"));
  }
+ View byText(View v,String s){if(s.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){View t=byText(((ViewGroup)v).getChildAt(i),s);if(t!=null)return t;}return null;}
+ View card(Main m,String name){View v=find(m.page,name);while(v.getParent()!=m.page)v=(View)v.getParent();return v;}
 }

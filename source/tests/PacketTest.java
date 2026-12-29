@@ -49,6 +49,9 @@ class PacketTest {
   check(0,Aap.greeting(b(1,0,4,0,0,0,1,0,3)));check(0x85,Aap.greeting(b(1,0,4,0,0x85,0,1,0,3)));check(-1,Aap.greeting(b(4,0,4,0,4,0,1)));check(-1,Aap.greeting(b(1,0,4,0)));
   Aap duo=new Aap();check(1,duo.accept(b(4,0,4,0,4,0,3,2,1,100,2,1,4,1,99,1,1,8,1,17,2,1))?1:0);check(99,duo.level);check(99,duo.parts[0]);check(100,duo.parts[1]);check(17,duo.parts[2]);check(1,duo.plugged[0]&&!duo.plugged[1]&&!duo.charging?1:0);
   check(1,duo.accept(b(4,0,4,0,4,0,3,2,1,80,1,1,4,1,81,1,1,8,1,0,4,1))?1:0);check(80,duo.level);check(-1,duo.parts[2]);check(1,duo.charging?1:0);
+  // Настоящие ответы Pro 3: наушник в открытом кейсе, затем крышка закрыта
+  duo=new Aap();check(1,duo.accept(b(4,0,4,0,4,0,3,4,1,79,2,1,2,1,80,5,1,8,1,81,2,1))?1:0);check(1,duo.plugged[1]&&!duo.plugged[0]&&!duo.charging?1:0);check(79,duo.level);
+  check(1,duo.accept(b(4,0,4,0,4,0,3,4,1,79,2,1,2,1,0,4,1,8,1,0,4,1))?1:0);check(-1,duo.parts[1]);check(79,duo.level);
   same(b(4,0,4,0,9,0,0x0d,3,0,0,0),Aap.set(Aap.MODE,3));same(b(4,0,4,0,9,0,0x1c,1,0,0,0),Aap.set(Aap.CROWN,1));
   int can=0;for(int f=0;f<256;f++)for(int v=0;v<256;v++)if(Aap.allowed(f,v))can++;check(10,can);
   for(int[] bad:new int[][]{{Aap.MODE,0},{Aap.MODE,5},{Aap.CROWN,3},{0x34,0}})try{Aap.set(bad[0],bad[1]);throw new AssertionError("allowed");}catch(IllegalArgumentException e){n++;}

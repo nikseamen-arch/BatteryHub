@@ -11,6 +11,7 @@ import java.util.*;
 
 public class Main extends Screen {
  private static final String CONNECT="android.permission.BLUETOOTH_CONNECT", SCAN="android.permission.BLUETOOTH_SCAN", NOTIFY="android.permission.POST_NOTIFICATIONS";
+ private static final String ALL="*";
  LinearLayout nav;
  ScrollView scroll;
  int tab,restore=-1;
@@ -20,11 +21,18 @@ public class Main extends Screen {
  private final Handler clock=new Handler(Looper.getMainLooper());
  private final Runnable tick=new Runnable(){public void run(){render();clock.postDelayed(this,30000);}};
 
- ImageView refresh(String id){
+ /** Одна кнопка на весь экран: опрашивает всё подключённое по очереди. */
+ ImageView refresh(){
   ImageView v=icon(R.drawable.ic_refresh,MINT,48);int p=dp(12);v.setPadding(p,p,p,p);
   v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),null,round(-1,24)));
-  v.setContentDescription("Обновить заряд, "+hub.name(id));tap(v,()->request(id));return v;
+  v.setContentDescription("Обновить заряд всех устройств");tap(v,this::requestAll);return v;
  }
+ void requestAll(){
+  if(!hub.canScan()){pending=ALL;requestPermissions(new String[]{SCAN,CONNECT},3);return;}
+  askAll();
+ }
+ /** Устройства, у которых заряд по запросу не читается, не трогаем: он приходит от Android. Незнакомое пробуем один раз. */
+ private void askAll(){for(String id:hub.present())if(hub.pollable(id)||hub.value(id)<0&&hub.p.getInt("ble"+id,-1)<0)hub.ask(id);}
 
  // Жизненный цикл
  public void onCreate(Bundle b){
@@ -54,7 +62,7 @@ public class Main extends Screen {
   if(code==2&&hub.allowed())try{hub.p.edit().putBoolean("monitor",true).apply();startForegroundService(new Intent(this,Monitor.class));}
   catch(IllegalStateException|SecurityException e){hub.log("FGS "+e.getClass().getSimpleName());Toast.makeText(this,"Не удалось включить мониторинг, попробуйте ещё раз",Toast.LENGTH_LONG).show();}
   hub.scan();
-  if(code==3&&pending!=null){String id=pending;pending=null;hub.ask(id);}
+  if(code==3&&pending!=null){String id=pending;pending=null;if(!ALL.equals(id))hub.ask(id);else askAll();}
  }
  void request(String id){
   if(!hub.canScan()&&Probe.kind(hub,id)!=0&&Probe.kind(hub,id)!=3){pending=id;requestPermissions(new String[]{SCAN,CONNECT},3);}
@@ -71,13 +79,6 @@ public class Main extends Screen {
    out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
    Toast.makeText(this,"Отчёт сохранён",Toast.LENGTH_SHORT).show();
   }catch(Exception e){Toast.makeText(this,"Не удалось сохранить отчёт",Toast.LENGTH_LONG).show();}
- }
- void rename(String id){
-  EditText e=new EditText(this);e.setText(hub.name(id));e.setSingleLine();
-  FrameLayout box=new FrameLayout(this);box.setPadding(dp(20),dp(8),dp(20),0);box.addView(e);
-  new AlertDialog.Builder(this).setTitle("Название устройства").setView(box).setPositiveButton("Сохранить",(d,w)->{
-   String s=e.getText().toString().trim();hub.p.edit().putString("alias"+id,s.isEmpty()?null:s).apply();hub.changed();
-  }).setNegativeButton("Отмена",null).show();
  }
 
  // Экран
@@ -107,8 +108,9 @@ public class Main extends Screen {
   getWindow().getDecorView().setBackgroundColor(ground);getWindow().setStatusBarColor(ground);
   nav.setBackgroundColor(quietColor());getWindow().setNavigationBarColor(quietColor());
   tab(0,"Устройства",R.drawable.ic_battery);tab(1,"Настройки",R.drawable.ic_settings);
-  TextView head=text(page,tab==0?"Battery Hub":"Настройки",28,INK);
-  head.setTypeface(Typeface.DEFAULT_BOLD);head.setPadding(dp(4),0,dp(4),0);
+  LinearLayout top=group(true),words=flex(group(false));page.addView(top,new LinearLayout.LayoutParams(-1,-2));top.addView(words);top.setPadding(dp(4),0,0,0);
+  text(words,tab==0?"Battery Hub":"Настройки",28,INK).setTypeface(Typeface.DEFAULT_BOLD);
+  if(tab==0&&hub.enabled()){text(words,Show.connected(hub.links.count()),14,SOFT);if(!hub.present().isEmpty())top.addView(refresh());}
   if(tab==0)devices();else settings();
   scroll.post(()->scroll.scrollTo(0,y));
  }
@@ -127,7 +129,6 @@ public class Main extends Screen {
   if(!hub.enabled()){
    message("Bluetooth выключен","Включите его, чтобы видеть заряд устройств.","Открыть настройки Bluetooth",()->startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)));
   }else{
-   TextView t=text(page,Show.connected(hub.links.count()),14,SOFT);t.setPadding(dp(4),dp(2),dp(4),dp(4));
    if(!hub.canScan())message("Разрешите поиск рядом","Он нужен, чтобы читать заряд JBL Go 5 и AirPods Max.","Разрешить",()->requestPermissions(new String[]{SCAN,CONNECT},1));
    for(String id:hub.present())device(id);
   }
@@ -135,76 +136,64 @@ public class Main extends Screen {
   List<String> past=hub.past(),rest=new ArrayList<>(hub.devices.keySet());
   rest.removeAll(hub.present());rest.removeAll(past);
   if(hub.enabled()&&hub.present().isEmpty()&&past.isEmpty())message("Подключите наушники или колонку","Сопрягите устройство в настройках Android, и оно появится здесь.","Открыть настройки Bluetooth",()->startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)));
-  for(String id:past)quiet(id);
-  if(!rest.isEmpty()&&hub.p.getBoolean("paired",true)){
-   LinearLayout row=group(true);row.setMinimumHeight(dp(48));row.setPadding(dp(4),0,dp(8),0);page.addView(row,new LinearLayout.LayoutParams(-1,-2));gap(row,6);
-   TextView t=flex(text(row,"Другие сопряжённые: "+rest.size(),15,SOFT));t.setTypeface(Typeface.create("sans-serif-medium",0));
-   ImageView arrow=icon(R.drawable.ic_chevron,SOFT,24);if(expanded)arrow.setRotation(180);row.addView(arrow);
-   tap(row,()->{expanded=!expanded;render();});
-   if(expanded){
-    LinearLayout box=card(quietColor());box.setPadding(dp(16),dp(4),dp(6),dp(4));
-    for(String id:rest){
-     LinearLayout l=group(true);l.setMinimumHeight(dp(52));box.addView(l);
-     LinearLayout words=flex(group(false));l.addView(words);
-     name(words,id,16);
-     if(busy(id)||!hub.error(id).isEmpty())text(words,busy(id)?status(id):hub.error(id),14,SOFT);
-     l.addView(refresh(id));
-    }
-   }
-  }
+  // Неподключённые: сначала с прошлым замером, свежие выше
+  List<String> others=new ArrayList<>(past);others.addAll(rest);
+  if(others.isEmpty()||!hub.p.getBoolean("paired",true))return;
+  boolean alone=hub.present().isEmpty(),open=expanded||alone;
+  LinearLayout row=group(true);row.setMinimumHeight(dp(48));row.setPadding(dp(4),0,dp(8),0);page.addView(row,new LinearLayout.LayoutParams(-1,-2));gap(row,6);
+  TextView t=flex(text(row,"Другие сопряжённые: "+others.size(),15,SOFT));t.setTypeface(Typeface.create("sans-serif-medium",0));
+  if(!alone){ImageView arrow=icon(R.drawable.ic_chevron,SOFT,24);if(open)arrow.setRotation(180);row.addView(arrow);tap(row,()->{expanded=!expanded;render();});}
+  if(!open)return;
+  LinearLayout box=card(quietColor());gap(box,0);box.setPadding(dp(14),dp(4),dp(14),dp(4));
+  for(String id:others)other(box,id);
  }
  void phone(){if(hub.visible(Hub.PHONE))device(Hub.PHONE);}
  void message(String head,String body,String action,Runnable r){
   LinearLayout l=card();title(l,head,18);TextView t=text(l,body,15,BODY);gap(t,8);button(l,action,true,r);
  }
  TextView name(ViewGroup parent,String id,float size){
-  TextView t=title(parent,hub.name(id),size);t.setMaxLines(2);t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-  tap(t,()->rename(id));return t;
+  TextView t=title(parent,hub.name(id),size);t.setMaxLines(2);t.setEllipsize(android.text.TextUtils.TruncateAt.END);return t;
+ }
+ /** Долгое нажатие переименовывает, обычное открывает управление, если оно есть. */
+ private void press(View v,String id,boolean open){
+  v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),v.getBackground(),null));
+  v.setOnLongClickListener(x->{rename(id);return true;});
+  if(open)tap(v,()->startActivity(new Intent(this,Probe.kind(hub,id)>=2?Ears.class:Remote.class).putExtra("id",id)));
  }
  void device(String id){
-  boolean phone=id.equals(Hub.PHONE);
   int v=hub.value(id),color=hub.color(id);
   Hub.Guess guess=hub.guess(id);String error=busy(id)||guess!=null?"":hub.error(id);
-  LinearLayout box=card(),row=group(true);box.addView(row);
-  row.addView(picture(id,76,false));
-  TextView n=flex(name(row,id,18));((LinearLayout.LayoutParams)n.getLayoutParams()).setMargins(dp(12),0,dp(12),0);
-  if(hub.charging(id)&&error.isEmpty()&&guess==null)row.addView(icon(R.drawable.ic_bolt,color,28));
-  text(row,hub.level(id),34,error.isEmpty()?color:Show.GRAY).setTypeface(Typeface.DEFAULT_BOLD);
+  boolean plain=guess==null&&error.isEmpty(),open=plain&&remote(id),bolt=plain&&hub.charging(id);
+  LinearLayout box=card(),row=group(true);gap(box,8);box.setPadding(dp(14),dp(10),dp(14),dp(12));box.addView(row);press(box,id,open);
+  row.addView(picture(id,54,false));
+  TextView n=flex(name(row,id,17));((LinearLayout.LayoutParams)n.getLayoutParams()).setMargins(dp(12),0,dp(10),0);
+  if(bolt)row.addView(icon(R.drawable.ic_bolt,color,24));
+  text(row,hub.level(id),28,error.isEmpty()?color:Show.GRAY).setTypeface(Typeface.DEFAULT_BOLD);
+  if(open){ImageView go=icon(R.drawable.ic_chevron,SOFT,22);go.setRotation(-90);go.setTag("open");row.addView(go);LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)go.getLayoutParams();p.leftMargin=dp(4);p.rightMargin=-dp(4);}
   if(guess!=null){
    String level=Show.level(guess.level,Rules.rank(guess.source)==0);
-   gap(text(box,Probe.kind(hub,id)==2?"Рядом нашлись одни AirPods Max, заряд "+level+". Это ваши наушники?":"Рядом нашлась одна такая колонка, заряд "+level+". Сверьте с приложением JBL: она ваша?",15,BODY),8);
+   gap(text(box,Probe.kind(hub,id)==2?"Рядом нашлись одни AirPods Max, заряд "+level+". Это ваши наушники?":"Рядом нашлась одна такая колонка, заряд "+level+". Сверьте с приложением JBL: она ваша?",15,BODY),6);
    button(box,Probe.kind(hub,id)==2?"Да, мои":"Да, моя",true,()->hub.confirm(id,guess,true));button(box,"Нет",false,()->hub.confirm(id,guess,false));return;
   }
   if(!error.isEmpty()){
-   gap(text(box,error+(v<0?"":" Показан прошлый замер, "+Show.age(hub.age(id))+"."),15,BODY),8);
-   button(box,"Повторить",false,()->request(id));return;
+   LinearLayout line=group(true);box.addView(line,new LinearLayout.LayoutParams(-1,-2));gap(line,4);
+   flex(text(line,error+(v<0?"":" Показан прошлый замер, "+Show.age(hub.age(id))+"."),14,BODY));
+   TextView again=button(line,"Повторить",false,()->request(id));again.setTextSize(15);again.setPadding(dp(16),0,dp(16),0);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.leftMargin=dp(12);again.setLayoutParams(p);return;
   }
-  View bar;
-  if(hub.parts(id)!=null){bar=columns(box,id);gap(bar,10);}
-  else{bar=bar(v,color);box.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));gap(bar,8);}
-  LinearLayout foot=group(true);foot.setMinimumHeight(dp(phone?32:48));box.addView(foot,new LinearLayout.LayoutParams(-1,-2));if(hub.parts(id)!=null)gap(foot,6);
-  flex(text(foot,status(id),14,SOFT)).setPadding(0,dp(8),0,dp(8));
-  if(!phone&&!busy(id)){
-   if(remote(id))foot.addView(tune(id));
-   foot.addView(refresh(id));
-  }
-  box.setPadding(dp(16),dp(14),dp(phone?16:10),dp(phone?10:4));
-  if(!phone){row.setPadding(0,0,dp(6),0);((LinearLayout.LayoutParams)bar.getLayoutParams()).rightMargin=dp(6);}
+  if(hub.parts(id)!=null)gap(columns(box,id),6);
+  else{View bar=bar(v,color);box.addView(bar,new LinearLayout.LayoutParams(-1,dp(6)));gap(bar,8);}
+  gap(text(box,status(id),14,SOFT),7);
+  // Экранный диктор читает карточку одной фразой
+  box.setContentDescription(hub.name(id)+", "+(hub.parts(id)!=null?hub.split(id).replace("Л ","левый ").replace("П ","правый ").replace("Кейс","кейс"):hub.level(id))+". "+status(id)+(open?". Открыть управление":""));
  }
  boolean remote(String id){int k=Probe.kind(hub,id);return hub.p.getBoolean("remote",false)&&(k==1||k>=2&&Pipe.supported())&&hub.link(id)==Links.ON;}
- View tune(String id){
-  LinearLayout l=group(true);l.setMinimumHeight(dp(48));l.setPadding(dp(14),0,dp(16),0);l.setClickable(true);l.setContentDescription("Управление, "+hub.name(id));
-  l.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),round(chipColor(),16),null));
-  l.addView(icon(R.drawable.ic_settings,MINT,20));TextView t=title(l,"Управление",15);t.setTextColor(MINT);((LinearLayout.LayoutParams)t.getLayoutParams()).leftMargin=dp(8);
-  tap(l,()->startActivity(new Intent(this,Probe.kind(hub,id)>=2?Ears.class:Remote.class).putExtra("id",id)));return l;
- }
- /** Отключённое устройство с прошлым замером. */
- void quiet(String id){
-  LinearLayout l=card(quietColor());l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);l.setPadding(dp(16),dp(12),dp(16),dp(12));
-  l.addView(picture(id,56,true));
-  LinearLayout words=flex(group(false));l.addView(words);((LinearLayout.LayoutParams)words.getLayoutParams()).setMargins(dp(12),0,dp(12),0);
-  name(words,id,16).setTextColor(0xffd0d6de);text(words,status(id),14,Show.GRAY);
-  title(l,hub.level(id),24).setTextColor(Show.GRAY);
+ /** Строка неподключённого устройства. */
+ void other(LinearLayout box,String id){
+  int v=hub.value(id);LinearLayout l=group(true);l.setMinimumHeight(dp(56));box.addView(l,new LinearLayout.LayoutParams(-1,-2));press(l,id,false);
+  l.addView(picture(id,40,true));
+  LinearLayout words=flex(group(false));l.addView(words);((LinearLayout.LayoutParams)words.getLayoutParams()).setMargins(dp(12),dp(6),dp(12),dp(6));
+  name(words,id,16).setTextColor(0xffd0d6de);text(words,busy(id)?status(id):v<0?"Заряд неизвестен":"Замер "+Show.age(hub.age(id)),14,Show.GRAY);
+  title(l,hub.level(id),20).setTextColor(Show.GRAY);
  }
  void settings(){
   LinearLayout display=card();title(display,"Отображение",18);
@@ -234,7 +223,7 @@ public class Main extends Screen {
   button(report,"Очистить журнал",false,()->new AlertDialog.Builder(this).setTitle("Очистить журнал?").setMessage("Замеры останутся.").setPositiveButton("Очистить",(d,w)->{
    hub.p.edit().remove("report").apply();hub.log("=== Battery Hub "+Hub.VERSION+", журнал очищен ===");Toast.makeText(this,"Журнал очищен",Toast.LENGTH_SHORT).show();
   }).setNegativeButton("Отмена",null).show());
-  TextView t=text(page,"Чтобы переименовать устройство, нажмите на его название.\nBattery Hub "+Hub.VERSION,14,SOFT);gap(t,14);t.setPadding(dp(4),0,dp(4),0);
+  TextView t=text(page,"Чтобы переименовать устройство, удерживайте его на экране.\nBattery Hub "+Hub.VERSION,14,SOFT);gap(t,14);t.setPadding(dp(4),0,dp(4),0);
  }
  Map<Integer,String> widgets(){
   Map<Integer,String> m=new LinkedHashMap<>();

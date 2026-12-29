@@ -1,5 +1,5 @@
 package app.steklo.batteryhub;
-import android.app.Activity;
+import android.app.*;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.*;
@@ -11,6 +11,8 @@ abstract class Screen extends Activity {
  static final int MINT=0xff70dfae, INK=0xfff3f6fb, SOFT=0xffafb8c5, BODY=0xffc3cad4;
  Hub hub;
  LinearLayout page;
+ /** Имя на экране управления. */
+ private TextView label;
 
  // Кирпичики
  int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
@@ -51,6 +53,13 @@ abstract class Screen extends Activity {
   if(quiet){android.graphics.ColorMatrix m=new android.graphics.ColorMatrix();m.setSaturation(0);v.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));v.setImageAlpha(150);}
   return v;
  }
+ void rename(String id){
+  EditText e=new EditText(this);e.setText(hub.name(id));e.setSingleLine();
+  FrameLayout box=new FrameLayout(this);box.setPadding(dp(20),dp(8),dp(20),0);box.addView(e);
+  new AlertDialog.Builder(this).setTitle("Название устройства").setView(box).setPositiveButton("Сохранить",(d,w)->{
+   String s=e.getText().toString().trim();hub.p.edit().putString("alias"+id,s.isEmpty()?null:s).apply();if(label!=null)label.setText(hub.name(id));hub.changed();
+  }).setNegativeButton("Отмена",null).show();
+ }
  /** Верх экрана управления: «Назад», рисунок, имя. Возвращает строку состояния и процент. */
  TextView[] header(String id){
   int side=Math.max(dp(16),(getResources().getDisplayMetrics().widthPixels-dp(600))/2),ground=amoled()?0xff000000:0xff101114;
@@ -62,9 +71,11 @@ abstract class Screen extends Activity {
   text(top,"Управление",22,INK).setTypeface(Typeface.DEFAULT_BOLD);
   LinearLayout row=group(true);page.addView(row,new LinearLayout.LayoutParams(-1,-2));row.addView(picture(id,84,false));
   LinearLayout words=flex(group(false));row.addView(words);((LinearLayout.LayoutParams)words.getLayoutParams()).setMargins(dp(12),0,dp(12),0);
-  title(words,hub.name(id),20);
+  label=title(words,hub.name(id),20);label.setMaxLines(2);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
   TextView state=text(words,"",14,SOFT);state.setLines(2);state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
   TextView level=text(row,"",26,INK);level.setTypeface(Typeface.DEFAULT_BOLD);
+  ImageView pen=icon(R.drawable.ic_pen,MINT,48);int q=dp(13);pen.setPadding(q,q,q,q);pen.setContentDescription("Переименовать");
+  pen.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),null,round(-1,24)));tap(pen,()->rename(id));row.addView(pen);((LinearLayout.LayoutParams)pen.getLayoutParams()).rightMargin=-dp(10);
   return new TextView[]{state,level};
  }
  /** Три колонки: левый, правый, кейс. Прошлый замер серый и со временем. */

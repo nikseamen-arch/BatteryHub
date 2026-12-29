@@ -9,7 +9,9 @@ final class Aap {
  static final byte[] LISTEN={4,0,4,0,15,0,-1,-1,-1,-1};
  /** Сообщает возможности телефона, идёт перед просьбой. */
  static final byte[] ABILITIES={4,0,4,0,77,0,-1,0,0,0,0,0,0,0};
- static final int SINGLE=1, RIGHT=2, LEFT=4, BOX=8, CHARGING=1, ABSENT=4;
+ static final int SINGLE=1, RIGHT=2, LEFT=4, BOX=8, CHARGING=1, ABSENT=4, HELD=5;
+ /** 5 — оптимизированная зарядка: наушник на зарядке, но Apple придерживает её около 80%. */
+ static boolean charging(int status){return status==CHARGING||status==HELD;}
  /** Режим шума: 1 выключено, 2 шумоподавление, 3 прозрачность, 4 адаптивный. Остальные: 1 да, 2 нет; у колёсика 1 наоборот. */
  static final int MODE=0x0d, CROWN=0x1c, TALK=0x28, ALLOW_OFF=0x34;
  static boolean allowed(int field,int v){return field==MODE?v>=1&&v<=4:(field==CROWN||field==TALK||field==ALLOW_OFF)&&(v==1||v==2);}
@@ -38,9 +40,9 @@ final class Aap {
    int at=7+5*i,part=a[at]&255,v=a[at+2]&255,status=a[at+3]&255;
    detail+=" part="+part+" level="+v+" status="+status;
    if(status==ABSENT||v>100)continue;
-   if(part==SINGLE){level=v;charging=status==CHARGING;found=true;}
+   if(part==SINGLE){level=v;charging=charging(status);found=true;}
    int k=part==LEFT?0:part==RIGHT?1:part==BOX?2:-1;
-   if(k>=0){parts[k]=v;plugged[k]=status==CHARGING;}
+   if(k>=0){parts[k]=v;plugged[k]=charging(status);}
   }
   if(!found&&(parts[0]>=0||parts[1]>=0)){
    level=parts[0]<0?parts[1]:parts[1]<0?parts[0]:Math.min(parts[0],parts[1]);
