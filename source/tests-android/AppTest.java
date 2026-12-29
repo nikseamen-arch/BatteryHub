@@ -43,7 +43,7 @@ public class AppTest {
   assertTrue(t.contains("Подключено 3 устройства"));assertTrue(t.contains("≈70%"));assertTrue(t.contains("Отключено, замер 3 ч назад"));assertFalse(t.contains(hub.name(Hub.PHONE)));
   shot(m,"main",390,844);
   hub.guesses.put(GO,new Hub.Guess(50,"JBL Go 5","x",false));hub.fail(MAX,"Рядом несколько AirPods Max, не могу понять, чей это заряд. Уберите вторые и повторите.",true);m.expanded=true;hub.changed();shot(m,"states",390,1100);
-  m.tab=1;m.render();shot(m,"history",390,844);m.tab=2;m.render();shot(m,"settings",390,1100);
+  m.tab=1;m.render();shot(m,"settings",390,1100);
   hub.p.edit().putInt("theme",1).putBoolean("showPhone",true).commit();hub.phone();m.tab=0;hub.changed();assertTrue(all(m.page).contains(hub.name(Hub.PHONE)));shot(m,"amoled",390,1200);
  }
  @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi",fontScale=1.6f) public void big(){fill();shot((Main)hubMain(),"bigfont",390,1000);}
@@ -65,7 +65,7 @@ public class AppTest {
   Setup st=Robolectric.buildActivity(Setup.class,new Intent().putExtra("appWidgetId",one)).setup().get();assertFalse(st.isFinishing());
   View v=((ViewGroup)st.findViewById(android.R.id.content)).getChildAt(0);int w=390*3,h=844*3;v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,w,h);Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.drawColor(0xff101114);v.draw(c);save(b,"setup");
   click(v,"Список");assertTrue(Widget.list(hub,one,0));SeekBar k=find(v,SeekBar.class);k.setProgress(60);
-  hub.p.edit().putInt("walpha"+one,40).commit();assertEquals(90,Widget.alpha(hub,two));last.tab=2;last.render();assertTrue(all(last.page).contains("Список, прозрачность 60%"));shot(last,"settings",390,1200);
+  hub.p.edit().putInt("walpha"+one,40).commit();assertEquals(90,Widget.alpha(hub,two));last.tab=1;last.render();assertTrue(all(last.page).contains("Список, прозрачность 60%"));shot(last,"settings",390,1200);
   new Widget().onDeleted(app,new int[]{one});assertFalse(hub.p.contains("walpha"+one));
   assertTrue(Robolectric.buildActivity(Setup.class,new Intent().putExtra("appWidgetId",999)).create().get().isFinishing());
  }
@@ -81,7 +81,7 @@ public class AppTest {
  @Test public void upgradeFrom112(){
   app.getSharedPreferences("hub",0).edit().putString("name"+GO,"JBL Go 5").putString("alias"+GO,"Кухня").putInt("v"+GO,50).putLong("t"+GO,now-3600000).putString("source"+GO,"JBL Go 5").putString("log"+GO,(now-3600000)+",50;").putInt("theme",1).putInt("alpha",70).putBoolean("alerts",false).commit();
   BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);Main m=Robolectric.buildActivity(Main.class).setup().get();hub=m.hub;idle(5000);
-  assertEquals("Кухня",hub.name(GO));assertEquals(50,hub.value(GO));assertTrue(m.amoled());assertEquals(70,Widget.alpha(hub,7));assertTrue(all(m.page).contains("Отключено, замер 1 ч назад"));assertEquals(1,m.logged().size());
+  assertEquals("Кухня",hub.name(GO));assertEquals(50,hub.value(GO));assertTrue(m.amoled());assertEquals(70,Widget.alpha(hub,7));assertTrue(all(m.page).contains("Отключено, замер 1 ч назад"));assertEquals(1,hub.past().size());
  }
  @Test public void leCloseKeepsAudio(){
   BluetoothDevice d=dev(SONY,"WH");bond(d);shadowOf(d).setConnected(true);
@@ -192,6 +192,55 @@ public class AppTest {
  }
  @Test public void disconnectStopsManual(){
   BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);shadowOf(d).setConnected(true);open();idle(5000);if(hub.active!=null)hub.finished(hub.active,true);hub.ask(GO);assertTrue(hub.active.manual);acl(d,false,1);assertNull(hub.active);
+ }
+ /** Имитация не знает новых вызовов Android 13, дополняем её. */
+ @Implements(BluetoothGatt.class) public static class Gatt extends ShadowBluetoothGatt{
+  byte[] last;@RealObject BluetoothGatt me;
+  @Implementation protected boolean setCharacteristicNotification(BluetoothGattCharacteristic c,boolean on){return true;}
+  @Implementation protected int writeDescriptor(BluetoothGattDescriptor d,byte[] v){getGattCallback().onDescriptorWrite(me,d,0);return 0;}
+  @Implementation protected int writeCharacteristic(BluetoothGattCharacteristic c,byte[] v,int type){last=v;return 0;}
+ }
+ // Поддельная Go 5: отвечает на команды так, как настоящая в записи владельца
+ Map<Integer,Integer> box=new LinkedHashMap<>();boolean stubborn;int sets;byte[] lastW;BluetoothGatt sg;
+ void answer(){
+  byte[] w=((Gatt)org.robolectric.shadow.api.Shadow.extract(sg)).last;if(w==null||w==lastW)return;lastW=w;
+  Speaker s=hub.speaker;int cmd=P4.word(w,2),f=P4.word(w,8);
+  if(cmd==1){
+   if(f==4)s.onCharacteristicChanged(sg,rx(),MODEL);else if(f==13)s.onCharacteristicChanged(sg,rx(),level(100));
+   else if(box.containsKey(f))s.onCharacteristicChanged(sg,rx(),frame(1,f,box.get(f)));
+  }else{sets++;int v=w[12]&255;assertTrue(P4.allowed(f,v));s.onCharacteristicChanged(sg,rx(),b(0,221,2,0,1,0,2,0,0,0));if(!stubborn){box.put(f,v);s.onCharacteristicChanged(sg,rx(),frame(3,f,v));}}
+ }
+ static byte[] frame(int cmd,int f,int v){return b(0,221,cmd,0,1,0,7,0,0,0,f&255,f>>8,1,0,v);}
+ void live(int ms){for(int i=0;i<ms;i+=50){idle(50);if(hub.speaker!=null&&sg!=null)answer();}}
+ Remote control(String bind){
+  BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);shadowOf(d).setConnected(true);open();idle(1000);if(hub.active!=null)hub.active.cancel();
+  hub.p.edit().putBoolean("remote",true).putString("bind"+GO,bind).commit();box.put(0x0d00,0x80);box.put(0x0d40,0x89);box.put(0x2006,0);box.put(0x0e01,0x80);
+  Remote r=Robolectric.buildActivity(Remote.class,new Intent().putExtra("id",GO)).setup().get();
+  try{java.lang.reflect.Field f=Speaker.class.getDeclaredField("hits");f.setAccessible(true);((Map)f.get(hub.speaker)).put("11:00:00:00:00:01",a.getRemoteDevice("11:00:00:00:00:01"));}catch(Exception e){throw new RuntimeException(e);}
+  idle(2600);List<BluetoothGatt> gs=shadowOf(a.getRemoteDevice("11:00:00:00:00:01")).getBluetoothGatts();sg=gs.get(gs.size()-1);
+  BluetoothGattService v=new BluetoothGattService(Probe.jbl(0),0);BluetoothGattCharacteristic rx=rx(),tx=new BluetoothGattCharacteristic(Probe.jbl(2),12,16);rx.addDescriptor(new BluetoothGattDescriptor(Hub.uuid("2902"),17));v.addCharacteristic(rx);v.addCharacteristic(tx);
+  shadowOf(sg).addDiscoverableService(v);shadowOf(sg).notifyConnection("11:00:00:00:00:01");live(4000);return r;
+ }
+ void press(View v,String s){View t=find(v,s);assertNotNull(s,t);while(!t.isClickable())t=(View)t.getParent();assertTrue(s,t.isEnabled());t.performClick();}
+ View find(View v,String s){if(v instanceof TextView&&((TextView)v).getText().toString().equals(s))return v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){View t=find(((ViewGroup)v).getChildAt(i),s);if(t!=null)return t;}return null;}
+ void shot(Remote m,String name){float den=m.getResources().getDisplayMetrics().density;int w=(int)(390*den),h=(int)(844*den);View v=((ViewGroup)m.findViewById(android.R.id.content)).getChildAt(0);v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,w,h);Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.drawColor(0xff101114);v.draw(c);save(b,name);}
+ @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi",shadows=AppTest.Gatt.class) public void controlWorks(){
+  Remote r=control("11:00:00:00:00:01");Speaker s=hub.speaker;System.out.println(hub.p.getString("report",""));
+  assertEquals(s.note,Speaker.READY,s.state);assertEquals(0,sets);assertEquals(100,hub.value(GO));shot(r,"control");
+  press(r.page,"Заморозка");live(1500);assertEquals(0x8c,(int)box.get(0x0d40));assertEquals(1,sets);assertEquals("Колонка приняла",s.note);
+  s.set(P4.LIGHT,0);live(1500);assertEquals(0,(int)box.get(0x0d00));s.set(P4.EFFECT,0x8a);s.set(P4.STYLE,0x82);live(1000);assertEquals(2,sets);
+  s.set(P4.BOOST,1);live(1500);assertEquals(1,(int)box.get(0x2006));shot(r,"control2");press(r.page,"Вернуть как было");live(5000);
+  assertEquals("{3328=128, 3392=137, 8198=0, 3585=128}",box.toString());assertFalse(s.changed());assertFalse(s.refused);
+  stubborn=true;s.set(P4.EFFECT,0x88);live(4000);assertTrue(s.refused);assertEquals(Speaker.READY,s.state);assertEquals(0x89,(int)s.values.get(P4.EFFECT));shot(r,"control3");
+  shadowOf(a).setState(BluetoothAdapter.STATE_OFF);shadowOf(a).setEnabled(false);hub.scan();assertEquals(Speaker.FAILED,s.state);shot(r,"control4");
+ }
+ @Test @Config(shadows=AppTest.Gatt.class) public void controlOnlyConfirmed(){
+  Remote r=control("");assertEquals(Speaker.UNKNOWN,hub.speaker.state);assertEquals(0,sets);assertNotNull(hub.guess(GO));hub.speaker.set(P4.LIGHT,0);live(1000);assertEquals(0,sets);
+ }
+ @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void controlEntry(){
+  Main m=fill().get();assertFalse(all(m.page).contains("Управление"));hub.p.edit().putBoolean("remote",true).commit();hub.changed();assertTrue(all(m.page).contains("Управление"));assertFalse(all(m.nav).contains("История"));shot(m,"main",390,844);
+  press(m.page,"Управление");assertEquals(Remote.class.getName(),shadowOf(m).getNextStartedActivity().getComponent().getClassName());
+  Bundle b=new Bundle();b.putInt("tab",2);Main again=Robolectric.buildActivity(Main.class).setup(b).get();assertTrue(all(again.page).contains("Отображение"));
  }
  @Test public void noPermission(){
   shadowOf(app).denyPermissions("android.permission.BLUETOOTH_CONNECT","android.permission.BLUETOOTH_SCAN");

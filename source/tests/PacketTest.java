@@ -3,6 +3,7 @@ class PacketTest {
  static int n;
  static void check(int expected,int actual){if(expected!=actual)throw new AssertionError(expected+" != "+actual);n++;}
  static byte[] b(int... a){byte[] x=new byte[a.length];for(int i=0;i<a.length;i++)x[i]=(byte)a[i];return x;}
+ static void same(byte[] a,byte[] c){if(!java.util.Arrays.equals(a,c))throw new AssertionError(java.util.Arrays.toString(c));n++;}
  public static void main(String[] args){
   check(1,Packet.go(b(104,33,12))?1:0);
   check(0,Packet.go(b(33,104))?1:0);
@@ -31,6 +32,14 @@ class PacketTest {
   P4 session=new P4();check(-1,session.accept(level));check(50,session.accept(model));
   session=new P4();check(-1,session.accept(model));level[14]=(byte)178;check(50,session.accept(level));
   session=new P4();model[14]=0;check(-1,session.accept(model));check(-1,session.accept(level));
+  // Управление: точные кадры, посторонние значения не собираются
+  same(b(0,221,2,0,1,0,5,0,0,13,1,0,0x80),P4.set(P4.LIGHT,0x80));same(b(0,221,2,0,1,0,5,0,0x40,13,1,0,0x8b),P4.set(P4.EFFECT,0x8b));
+  same(b(0,221,2,0,1,0,5,0,6,32,1,0,1),P4.set(P4.BOOST,1));same(b(0,221,1,0,1,0,2,0,0x40,13),P4.get(P4.EFFECT));
+  int ok=0;for(int f=0;f<65536;f++)for(int v=0;v<256;v++)if(P4.allowed(f,v)){ok++;P4.set(f,v);}check(8,ok);
+  for(int[] bad:new int[][]{{P4.LIGHT,1},{P4.EFFECT,0x8a},{P4.BOOST,2},{P4.STYLE,0x80},{0x000c,0}})try{P4.set(bad[0],bad[1]);throw new AssertionError("allowed");}catch(IllegalArgumentException e){n++;}
+  check(0x8c,P4.fields(b(0,221,3,0,1,0,7,0,0,0,0x40,13,1,0,0x8c)).get(P4.EFFECT)[0]&255);
+  check(0,P4.fields(b(0,221,3,0,1,0,7,0,0,0,0x40,13,9,0,0x8c)).size());check(0,P4.fields(b(0,221,1,0,1,0,7,0,1,0,0x40,13,1,0,0x8c)).size());
+  check(0,P4.written(b(0,221,2,0,1,0,2,0,0,0)));check(3,P4.written(b(0,221,2,0,1,0,2,0,3,0)));check(-1,P4.written(b(0,221,1,0,1,0,2,0,0,0)));
   System.out.println(n+" packet checks passed");
  }
 }

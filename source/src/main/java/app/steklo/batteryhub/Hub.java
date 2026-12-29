@@ -7,7 +7,7 @@ import static android.bluetooth.BluetoothDevice.*;
 
 /** Состояние процесса: устройства, связь, замеры, очередь запросов. Работает в главном потоке. */
 class Hub extends BroadcastReceiver {
- static final String VERSION="1.1.4";
+ static final String VERSION="1.2.0";
  static final String LEVEL="android.bluetooth.device.action.BATTERY_LEVEL_CHANGED";
  static final String PHONE="phone";
  static Hub instance;
@@ -30,6 +30,8 @@ class Hub extends BroadcastReceiver {
  final Set<String> listed=new HashSet<>();
  Runnable ui;
  Probe active;
+ /** Открытый экран управления колонкой. */
+ Speaker speaker;
  boolean registered;
  private String own="";
  private long ownUntil;
@@ -205,6 +207,7 @@ class Hub extends BroadcastReceiver {
   if(!started){if(profile==BluetoothProfile.LE_AUDIO)links.skip(g,profile);else links.fail(g,profile);}
  }
  void off(){
+  if(speaker!=null)speaker.lost();
   if(active!=null)active.cancel();
   polls.clear();links.clear();since.clear();guesses.clear();h.removeCallbacks(pump);
  }
@@ -293,7 +296,7 @@ class Hub extends BroadcastReceiver {
  }
  private void pump(){
   h.removeCallbacks(pump);
-  if(!registered||active!=null||!enabled())return;
+  if(!registered||active!=null||speaker!=null||!enabled())return;
   long now=SystemClock.elapsedRealtime();
   for(String id;(id=polls.next(now,auto()))!=null;){
    BluetoothDevice d=devices.get(id);

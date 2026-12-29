@@ -4,6 +4,32 @@ final class P4 {
   if(key!=4&&key!=13)throw new IllegalArgumentException();
   return new byte[]{0,(byte)221,1,0,1,0,2,0,(byte)key,0};
  }
+ static final int LIGHT=0x0d00, EFFECT=0x0d40, BOOST=0x2006, STYLE=0x0e01, FILTERS=0x0e7e;
+ /** Чтение поля, только из списка известных. */
+ static byte[] get(int field){
+  if(field!=LIGHT&&field!=EFFECT&&field!=BOOST&&field!=STYLE)throw new IllegalArgumentException();
+  return new byte[]{0,(byte)221,1,0,1,0,2,0,(byte)field,(byte)(field>>8)};
+ }
+ /** Значения, которые колонка сама сообщала при работе приложения JBL. Другие не отправляем. */
+ static boolean allowed(int field,int v){
+  return field==LIGHT?v==0||v==0x80:field==EFFECT?v==0x88||v==0x89||v==0x8b||v==0x8c:field==BOOST&&(v==0||v==1);
+ }
+ static byte[] set(int field,int v){
+  if(!allowed(field,v))throw new IllegalArgumentException();
+  return new byte[]{0,(byte)221,2,0,1,0,5,0,(byte)field,(byte)(field>>8),1,0,(byte)v};
+ }
+ /** Поля одиночного успешного ответа (cmd 1 или 3). Пусто, если ответ повреждён или с ошибкой. */
+ static java.util.Map<Integer,byte[]> fields(byte[] a){
+  java.util.Map<Integer,byte[]> m=new java.util.LinkedHashMap<>();
+  if(a.length<14||!header(a)||word(a,2)!=1&&word(a,2)!=3||a[4]!=1||a[5]!=0||word(a,6)!=a.length-8||word(a,8)!=0)return m;
+  for(int i=10;i<a.length;){
+   if(i+4>a.length||i+4+word(a,i+2)>a.length){m.clear();return m;}
+   int n=word(a,i+2);m.put(word(a,i),java.util.Arrays.copyOfRange(a,i+4,i+4+n));i+=4+n;
+  }
+  return m;
+ }
+ /** Статус ответа на запись: 0 принято, -1 это не такой ответ. */
+ static int written(byte[] a){return a.length==10&&header(a)&&word(a,2)==2&&word(a,6)==2?word(a,8):-1;}
  static int word(byte[] a,int i){return (a[i]&255)+256*(a[i+1]&255);}
  static boolean header(byte[] a){return a.length>=2&&word(a,0)==0xdd00;}
  String detail;

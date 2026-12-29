@@ -9,11 +9,9 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 
-public class Main extends Activity {
- private static final int MINT=0xff70dfae, INK=0xfff3f6fb, SOFT=0xffafb8c5, BODY=0xffc3cad4;
+public class Main extends Screen {
  private static final String CONNECT="android.permission.BLUETOOTH_CONNECT", SCAN="android.permission.BLUETOOTH_SCAN", NOTIFY="android.permission.POST_NOTIFICATIONS";
- Hub hub;
- LinearLayout page,nav;
+ LinearLayout nav;
  ScrollView scroll;
  int tab,restore=-1;
  boolean expanded;
@@ -22,45 +20,6 @@ public class Main extends Activity {
  private final Handler clock=new Handler(Looper.getMainLooper());
  private final Runnable tick=new Runnable(){public void run(){render();clock.postDelayed(this,30000);}};
 
- // Кирпичики
- int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
- boolean amoled(){return hub.p.getInt("theme",0)!=0;}
- int cardColor(){return amoled()?0xff101112:0xff1d2026;}
- int quietColor(){return amoled()?0xff0a0b0c:0xff17191e;}
- int chipColor(){return amoled()?0xff1f2226:0xff2a2e36;}
- GradientDrawable round(int color,float radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
- LinearLayout group(boolean row){LinearLayout l=new LinearLayout(this);l.setOrientation(row?0:1);if(row)l.setGravity(Gravity.CENTER_VERTICAL);return l;}
- TextView text(ViewGroup parent,CharSequence s,float size,int color){
-  TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);parent.addView(t);return t;
- }
- TextView title(ViewGroup parent,CharSequence s,float size){TextView t=text(parent,s,size,INK);t.setTypeface(Typeface.create("sans-serif-medium",0));return t;}
- <T extends View> T flex(T v){v.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));return v;}
- void gap(View v,int top){((LinearLayout.LayoutParams)v.getLayoutParams()).topMargin=dp(top);}
- LinearLayout card(int color){
-  LinearLayout l=group(false);l.setPadding(dp(16),dp(14),dp(16),dp(14));l.setBackground(round(color,24));
-  page.addView(l,new LinearLayout.LayoutParams(-1,-2));gap(l,10);return l;
- }
- LinearLayout card(){return card(cardColor());}
- void tap(View v,Runnable r){v.setOnClickListener(x->r.run());}
- TextView button(LinearLayout parent,String s,boolean strong,Runnable r){
-  TextView t=new Button(this,null,0,android.R.style.Widget_Material_Button_Borderless);
-  t.setText(s);t.setAllCaps(false);t.setTextSize(16);t.setTypeface(Typeface.create("sans-serif-medium",0));
-  t.setTextColor(strong?0xff10231a:MINT);t.setMinHeight(dp(48));t.setGravity(Gravity.CENTER);
-  t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),round(strong?MINT:chipColor(),16),null));
-  parent.addView(t,new LinearLayout.LayoutParams(-1,-2));gap(t,10);tap(t,r);return t;
- }
- ImageView icon(int res,int color,int size){ImageView v=new ImageView(this);v.setImageResource(res);v.setImageTintList(ColorStateList.valueOf(color));v.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));return v;}
- ImageView chip(int res,int color){ImageView v=icon(res,color,44);int p=dp(10);v.setPadding(p,p,p,p);v.setBackground(round(chipColor(),14));v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return v;}
- /** Рисунок устройства. Для незнакомого типа остаётся значок. */
- ImageView picture(String id,int size,boolean quiet){
-  int res=hub.icon(id),pic=res==R.drawable.ic_speaker?R.drawable.pic_speaker:res==R.drawable.ic_watch?R.drawable.pic_watch:res==R.drawable.ic_phone?R.drawable.pic_phone
-   :res!=R.drawable.ic_headphones?0:Probe.kind(hub,id)==2?R.drawable.pic_headphones_light:R.drawable.pic_headphones_dark;
-  ImageView v;
-  if(pic==0){v=chip(res,quiet?Show.GRAY:INK);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(44),dp(44));p.setMargins(dp((size-44)/2f),dp((size-44)/2f),dp((size-44)/2f),dp((size-44)/2f));v.setLayoutParams(p);return v;}
-  v=new ImageView(this);v.setImageResource(pic);v.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-  if(quiet){android.graphics.ColorMatrix m=new android.graphics.ColorMatrix();m.setSaturation(0);v.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));v.setImageAlpha(150);}
-  return v;
- }
  ImageView refresh(String id){
   ImageView v=icon(R.drawable.ic_refresh,MINT,48);int p=dp(12);v.setPadding(p,p,p,p);
   v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),null,round(-1,24)));
@@ -70,7 +29,7 @@ public class Main extends Activity {
  // Жизненный цикл
  public void onCreate(Bundle b){
   super.onCreate(b);hub=Hub.get(this);
-  if(b!=null){tab=b.getInt("tab");expanded=b.getBoolean("expanded");restore=b.getInt("scroll");pending=b.getString("pending");}
+  if(b!=null){tab=Math.min(1,b.getInt("tab"));expanded=b.getBoolean("expanded");restore=b.getInt("scroll");pending=b.getString("pending");}
   LinearLayout root=group(false);
   scroll=new ScrollView(this);page=group(false);scroll.addView(page);
   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -125,21 +84,15 @@ public class Main extends Activity {
  /** Всё, что видно на вкладке. Одинаковый снимок не перерисовывается и не сбивает нажатия. */
  private String snapshot(){
   StringBuilder b=new StringBuilder().append(tab).append(expanded).append(hub.p.getInt("theme",0)).append(hub.allowed()).append(hub.canScan()).append(hub.enabled()).append(Monitor.self!=null);
-  if(tab==1){for(String id:logged())b.append(hub.name(id)).append(hub.p.getString("log"+id,""));return b.toString();}
-  if(tab==2)return b.append(hub.p.getBoolean("showPhone",false)).append(widgets()).toString();
+  if(tab==1)return b.append(hub.p.getBoolean("showPhone",false)).append(widgets()).toString();
   List<String> all=new ArrayList<>(hub.present());all.addAll(hub.devices.keySet());all.addAll(hub.past());all.add(Hub.PHONE);
-  b.append(hub.visible(Hub.PHONE)).append(hub.p.getBoolean("paired",true));
+  b.append(hub.visible(Hub.PHONE)).append(hub.p.getBoolean("remote",false)).append(hub.p.getBoolean("paired",true));
   for(String id:all)b.append('|').append(hub.name(id)).append(hub.level(id)).append(hub.color(id)).append(status(id)).append(hub.error(id)).append(asked(id)).append(busy(id));
   return b.toString();
  }
  String asked(String id){Hub.Guess g=hub.guess(id);return g==null?"":g.level+"@"+g.at;}
  boolean busy(String id){return hub.active!=null&&hub.active.id.equals(id)||hub.polls.asked(id);}
  String status(String id){return hub.active!=null&&hub.active.id.equals(id)?"Читаю заряд…":hub.polls.asked(id)?"В очереди…":hub.note(id);}
- List<String> logged(){
-  List<String> l=new ArrayList<>();
-  for(String key:hub.p.getAll().keySet())if(key.startsWith("log")&&hub.visible(key.substring(3)))l.add(key.substring(3));
-  l.sort((a,b)->Long.compare(hub.measured(b),hub.measured(a)));return l;
- }
  void render(){
   if(isFinishing())return;
   String now=snapshot();
@@ -152,10 +105,10 @@ public class Main extends Activity {
   int ground=amoled()?0xff000000:0xff101114;
   getWindow().getDecorView().setBackgroundColor(ground);getWindow().setStatusBarColor(ground);
   nav.setBackgroundColor(quietColor());getWindow().setNavigationBarColor(quietColor());
-  tab(0,"Устройства",R.drawable.ic_battery);tab(1,"История",R.drawable.ic_history);tab(2,"Настройки",R.drawable.ic_settings);
-  TextView head=text(page,tab==0?"Battery Hub":tab==1?"История":"Настройки",28,INK);
+  tab(0,"Устройства",R.drawable.ic_battery);tab(1,"Настройки",R.drawable.ic_settings);
+  TextView head=text(page,tab==0?"Battery Hub":"Настройки",28,INK);
   head.setTypeface(Typeface.DEFAULT_BOLD);head.setPadding(dp(4),0,dp(4),0);
-  if(tab==0)devices();else if(tab==1)history();else settings();
+  if(tab==0)devices();else settings();
   scroll.post(()->scroll.scrollTo(0,y));
  }
  void tab(int index,String name,int res){
@@ -232,9 +185,19 @@ public class Main extends Activity {
   box.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));gap(bar,8);
   LinearLayout foot=group(true);foot.setMinimumHeight(dp(phone?32:48));box.addView(foot,new LinearLayout.LayoutParams(-1,-2));
   flex(text(foot,status(id),14,SOFT)).setPadding(0,dp(8),0,dp(8));
-  if(!phone&&!busy(id))foot.addView(refresh(id));
+  if(!phone&&!busy(id)){
+   if(remote(id))foot.addView(tune(id));
+   foot.addView(refresh(id));
+  }
   box.setPadding(dp(16),dp(14),dp(phone?16:10),dp(phone?10:4));
   if(!phone){row.setPadding(0,0,dp(6),0);((LinearLayout.LayoutParams)bar.getLayoutParams()).rightMargin=dp(6);}
+ }
+ boolean remote(String id){return hub.p.getBoolean("remote",false)&&Probe.kind(hub,id)==1&&hub.link(id)==Links.ON;}
+ View tune(String id){
+  LinearLayout l=group(true);l.setMinimumHeight(dp(48));l.setPadding(dp(14),0,dp(16),0);l.setClickable(true);l.setContentDescription("Управление, "+hub.name(id));
+  l.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),round(chipColor(),16),null));
+  l.addView(icon(R.drawable.ic_settings,MINT,20));TextView t=title(l,"Управление",15);t.setTextColor(MINT);((LinearLayout.LayoutParams)t.getLayoutParams()).leftMargin=dp(8);
+  tap(l,()->startActivity(new Intent(this,Remote.class).putExtra("id",id)));return l;
  }
  /** Отключённое устройство с прошлым замером. */
  void quiet(String id){
@@ -243,18 +206,6 @@ public class Main extends Activity {
   LinearLayout words=flex(group(false));l.addView(words);((LinearLayout.LayoutParams)words.getLayoutParams()).setMargins(dp(12),0,dp(12),0);
   name(words,id,16).setTextColor(0xffd0d6de);text(words,status(id),14,Show.GRAY);
   title(l,hub.level(id),24).setTextColor(Show.GRAY);
- }
- void history(){
-  for(String id:logged()){
-   LinearLayout box=card();title(box,hub.name(id),18);
-   for(String entry:hub.p.getString("log"+id,"").split(";")){
-    String[] f=entry.split(",");if(f.length!=2)continue;
-    LinearLayout line=group(true);line.setMinimumHeight(dp(32));box.addView(line);
-    flex(text(line,android.text.format.DateFormat.format("d MMMM, HH:mm",Long.parseLong(f[0])),14,SOFT));
-    title(line,f[1]+"%",16).setTextColor(Rules.color(Integer.parseInt(f[1])));
-   }
-  }
-  if(page.getChildCount()==1)text(card(),"Пока нет измерений",16,SOFT);
  }
  void settings(){
   LinearLayout display=card();title(display,"Отображение",18);
@@ -268,6 +219,9 @@ public class Main extends Activity {
    if(Monitor.self!=null)stopService(new Intent(this,Monitor.class));
    else requestPermissions(new String[]{CONNECT,SCAN,NOTIFY},2);
   });
+  LinearLayout speaker=card();title(speaker,"Управление JBL Go 5",18);
+  gap(text(speaker,"Подсветка и Playtime Boost. Приложение меняет настройки колонки только по вашему нажатию.",14,SOFT),6);
+  toggle(speaker,"Включить управление","remote");
   LinearLayout style=card();title(style,"Оформление",18);
   button(style,amoled()?"Тема: AMOLED":"Тема: графит",false,()->{hub.p.edit().putInt("theme",amoled()?0:1).apply();hub.changed();});
   LinearLayout desk=card();title(desk,"Виджеты",18);
@@ -277,7 +231,7 @@ public class Main extends Activity {
   LinearLayout report=card();title(report,"Диагностика",18);
   gap(text(report,"В отчёте нет имён, адресов и серийных номеров.",14,SOFT),6);
   button(report,"Сохранить отчёт TXT",false,this::export);
-  button(report,"Очистить журнал",false,()->new AlertDialog.Builder(this).setTitle("Очистить журнал?").setMessage("История заряда останется.").setPositiveButton("Очистить",(d,w)->{
+  button(report,"Очистить журнал",false,()->new AlertDialog.Builder(this).setTitle("Очистить журнал?").setMessage("Замеры останутся.").setPositiveButton("Очистить",(d,w)->{
    hub.p.edit().remove("report").apply();hub.log("=== Battery Hub "+Hub.VERSION+", журнал очищен ===");Toast.makeText(this,"Журнал очищен",Toast.LENGTH_SHORT).show();
   }).setNegativeButton("Отмена",null).show());
   TextView t=text(page,"Чтобы переименовать устройство, нажмите на его название.\nBattery Hub "+Hub.VERSION,14,SOFT);gap(t,14);t.setPadding(dp(4),0,dp(4),0);
@@ -289,7 +243,7 @@ public class Main extends Activity {
  }
  void toggle(LinearLayout l,String name,String key){
   Switch s=new Switch(this);s.setText(name);s.setTextSize(16);s.setTextColor(INK);s.setMinHeight(dp(52));
-  s.setChecked(hub.p.getBoolean(key,!key.equals("showPhone")));
+  s.setChecked(hub.p.getBoolean(key,!key.equals("showPhone")&&!key.equals("remote")));
   s.setOnCheckedChangeListener((b,on)->{
    hub.p.edit().putBoolean(key,on).apply();
    if(key.equals("showPhone")){if(on)hub.phone();else getSystemService(NotificationManager.class).cancel(Hub.PHONE,2);}

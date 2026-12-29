@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="6" android:versionName="1.1.4">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="7" android:versionName="1.2.0">
 <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
 <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="34"/>
 <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
@@ -9,6 +9,7 @@
 <application android:theme="@style/Hub" android:allowBackup="false" android:label="Battery Hub" android:icon="@drawable/logo">
 <activity android:name=".Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 <activity android:name=".Setup" android:exported="true" android:label="Настройка виджета" android:excludeFromRecents="true" android:taskAffinity=""><intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/></intent-filter></activity>
+<activity android:name=".Remote" android:exported="false" android:label="Управление"/>
 <service android:name=".Monitor" android:foregroundServiceType="connectedDevice" android:exported="false"/>
 <receiver android:name=".Widget$rings" android:label="@string/rings" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/rings"/></receiver>
 <receiver android:name=".Widget$bars" android:label="@string/bars" android:exported="false"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/bars"/></receiver>
