@@ -46,26 +46,14 @@ public class Remote extends Screen {
 
  /** Экран строится один раз, дальше меняются только надписи и цвета: ничего не прыгает. */
  private void build(){
-  int side=Math.max(dp(16),(getResources().getDisplayMetrics().widthPixels-dp(600))/2),ground=amoled()?0xff000000:0xff101114;
-  page.setPadding(side,dp(8),side,dp(20));
-  getWindow().getDecorView().setBackgroundColor(ground);getWindow().setStatusBarColor(ground);getWindow().setNavigationBarColor(ground);
-  LinearLayout top=group(true);page.addView(top);
-  ImageView back=icon(R.drawable.ic_back,INK,48);int p=dp(11);back.setPadding(p,p,p,p);back.setContentDescription("Назад");
-  back.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),null,round(-1,24)));tap(back,this::finish);top.addView(back);((LinearLayout.LayoutParams)back.getLayoutParams()).leftMargin=-dp(8);
-  text(top,"Управление",22,INK).setTypeface(Typeface.DEFAULT_BOLD);
-  LinearLayout row=group(true);page.addView(row,new LinearLayout.LayoutParams(-1,-2));row.addView(picture(id,84,false));
-  LinearLayout words=flex(group(false));row.addView(words);((LinearLayout.LayoutParams)words.getLayoutParams()).setMargins(dp(12),0,dp(12),0);
-  title(words,hub.name(id),20);
-  state=text(words,"",14,SOFT);state.setLines(2);state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  level=text(row,"",26,INK);level.setTypeface(Typeface.DEFAULT_BOLD);
-
+  TextView[] t=header(id);state=t[0];level=t[1];
   message=card();head=title(message,"",18);body=text(message,"",15,BODY);gap(body,8);action=(Button)button(message,"",true,()->{});
   LinearLayout box=card();controls.add(box);
   light=toggle(box,"Подсветка",null,v->hub.speaker.set(P4.LIGHT,v?0x80:0));
   for(int i=0;i<4;i+=2){
    LinearLayout pair=group(true);box.addView(pair,new LinearLayout.LayoutParams(-1,-2));gap(pair,i==0?4:8);
    for(int k=i;k<i+2;k++){
-    int code=CODES[k];effects[k]=effect(NAMES[k],ICONS[k]);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(k>i)lp.leftMargin=dp(8);pair.addView(effects[k],lp);
+    int code=CODES[k];effects[k]=option(NAMES[k],ICONS[k]);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(k>i)lp.leftMargin=dp(8);pair.addView(effects[k],lp);
     tap(effects[k],()->{if(hub.speaker!=null)hub.speaker.set(P4.EFFECT,code);});
    }
   }
@@ -75,7 +63,7 @@ public class Remote extends Screen {
   for(int i=0;i<4;i+=2){
    LinearLayout pair=group(true);e.addView(pair,new LinearLayout.LayoutParams(-1,-2));gap(pair,i==0?10:8);
    for(int k=i;k<i+2;k++){
-    int code=P4.STYLES[k];styles[k]=effect(STYLE_NAMES[k],0);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(k>i)lp.leftMargin=dp(8);pair.addView(styles[k],lp);
+    int code=P4.STYLES[k];styles[k]=option(STYLE_NAMES[k],0);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(k>i)lp.leftMargin=dp(8);pair.addView(styles[k],lp);
     tap(styles[k],()->{if(hub.speaker!=null)hub.speaker.style(code);});
    }
   }
@@ -113,6 +101,7 @@ public class Remote extends Screen {
   Speaker s=hub.speaker;if(s==null)return;
   if(!s.recording&&Monitor.self==null)try{startForegroundService(new android.content.Intent(this,Monitor.class));}catch(IllegalStateException|SecurityException e){hub.log("FGS "+e.getClass().getSimpleName());}
   s.record(!s.recording);
+  if(!s.recording&&!hub.p.getBoolean("monitor",false))stopService(new android.content.Intent(this,Monitor.class));
   drawn="";hub.changed();
  }
  private interface Change{void to(boolean on);}
@@ -126,17 +115,5 @@ public class Remote extends Screen {
   // Новое положение остаётся, только если колонка его подтвердила
   s.setOnCheckedChangeListener((b,v)->{if(filling||hub.speaker==null)return;c.to(v);drawn="";render();});
   row.addView(s);return s;
- }
- private View effect(String name,int res){
-  LinearLayout l=group(true);l.setMinimumHeight(dp(58));l.setPadding(dp(12),dp(6),dp(8),dp(6));l.setClickable(true);
-  ImageView i=icon(res==0?R.drawable.ic_settings:res,INK,24);l.addView(i);TextView t=title(l,name,15);((LinearLayout.LayoutParams)t.getLayoutParams()).leftMargin=dp(res==0?0:9);
-  if(res==0){i.setVisibility(View.GONE);l.setGravity(Gravity.CENTER);l.setMinimumHeight(dp(48));}
-  paint(l,false);return l;
- }
- private void paint(View v,boolean on){
-  if(v.getTag()!=null&&(Boolean)v.getTag()==on)return;
-  v.setTag(on);v.setSelected(on);int ink=on?0xff10231a:0xffe3e9ef;LinearLayout l=(LinearLayout)v;
-  l.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),round(on?MINT:chipColor(),16),null));
-  ((ImageView)l.getChildAt(0)).setImageTintList(ColorStateList.valueOf(ink));((TextView)l.getChildAt(1)).setTextColor(ink);
  }
 }

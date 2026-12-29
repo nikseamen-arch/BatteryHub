@@ -25,9 +25,22 @@ public class Monitor extends Service {
   }
   if(hub.speaker!=null&&hub.speaker.recording){line.insert(0,"Запись эквалайзера: "+hub.speaker.styles.size()+" из 4   ");style.addLine("Запись эквалайзера: "+hub.speaker.styles.size()+" из 4");}
   if(ids.isEmpty()){line.append("Ничего не подключено");style.addLine(line);}
-  return base("monitor").setContentTitle("Заряд устройств").setContentText(line).setStyle(style).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).build();
+  return base(hub.p.getBoolean("asleep",false)&&idle()?"quiet":"monitor").setContentTitle("Заряд устройств").setContentText(line).setStyle(style).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).build();
  }
- void update(){nm.notify(1,summary());}
+ void update(){nm.notify(1,summary());watch();}
+ private boolean idle(){return hub.present().isEmpty()&&hub.speaker==null&&hub.phones==null;}
+ private boolean waiting;
+ private final Runnable leave=()->{
+  waiting=false;
+  if(self!=this||!idle()||hub.p.getBoolean("asleep",false))return;
+  hub.log("MONITOR sleep");stopSelf();
+ };
+ /** Ничего не подключено минуту: служба останавливается вместе с уведомлением. Вернёт её Wake. */
+ private void watch(){
+  if(self!=this)return;
+  if(idle()){if(!waiting){waiting=true;hub.h.postDelayed(leave,60000);}}
+  else if(waiting){waiting=false;hub.h.removeCallbacks(leave);}
+ }
  void warn(String id,int v){
   nm.notify(id,2,base("low").setContentTitle(hub.name(id)+": "+v+"%").setContentText("Пора зарядить").setColor(0xffff8a8a).setAutoCancel(true).build());
  }
@@ -35,10 +48,11 @@ public class Monitor extends Service {
   hub=Hub.get(this);
   nm=getSystemService(NotificationManager.class);
   nm.createNotificationChannel(new NotificationChannel("monitor","Мониторинг",2));
+  nm.createNotificationChannel(new NotificationChannel("quiet","Ничего не подключено",1));
   nm.createNotificationChannel(new NotificationChannel("low","Низкий заряд",3));
   try{startForeground(1,summary());}
   catch(RuntimeException e){hub.log("service "+e.getClass().getSimpleName());stopSelf();return START_NOT_STICKY;}
-  self=this;hub.listen();hub.scan();return START_NOT_STICKY;
+  self=this;hub.listen();hub.scan();watch();return START_NOT_STICKY;
  }
- public void onDestroy(){self=null;if(hub!=null){hub.stop();hub.changed();}super.onDestroy();}
+ public void onDestroy(){self=null;if(hub!=null){hub.h.removeCallbacks(leave);hub.stop();hub.changed();}super.onDestroy();}
 }

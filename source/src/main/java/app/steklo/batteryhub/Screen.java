@@ -51,4 +51,33 @@ abstract class Screen extends Activity {
   if(quiet){android.graphics.ColorMatrix m=new android.graphics.ColorMatrix();m.setSaturation(0);v.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));v.setImageAlpha(150);}
   return v;
  }
+ /** Верх экрана управления: «Назад», рисунок, имя. Возвращает строку состояния и процент. */
+ TextView[] header(String id){
+  int side=Math.max(dp(16),(getResources().getDisplayMetrics().widthPixels-dp(600))/2),ground=amoled()?0xff000000:0xff101114;
+  page.setPadding(side,dp(8),side,dp(20));
+  getWindow().getDecorView().setBackgroundColor(ground);getWindow().setStatusBarColor(ground);getWindow().setNavigationBarColor(ground);
+  LinearLayout top=group(true);page.addView(top);
+  ImageView back=icon(R.drawable.ic_back,INK,48);int p=dp(11);back.setPadding(p,p,p,p);back.setContentDescription("Назад");
+  back.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),null,round(-1,24)));tap(back,this::finish);top.addView(back);((LinearLayout.LayoutParams)back.getLayoutParams()).leftMargin=-dp(8);
+  text(top,"Управление",22,INK).setTypeface(Typeface.DEFAULT_BOLD);
+  LinearLayout row=group(true);page.addView(row,new LinearLayout.LayoutParams(-1,-2));row.addView(picture(id,84,false));
+  LinearLayout words=flex(group(false));row.addView(words);((LinearLayout.LayoutParams)words.getLayoutParams()).setMargins(dp(12),0,dp(12),0);
+  title(words,hub.name(id),20);
+  TextView state=text(words,"",14,SOFT);state.setLines(2);state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  TextView level=text(row,"",26,INK);level.setTypeface(Typeface.DEFAULT_BOLD);
+  return new TextView[]{state,level};
+ }
+ View option(String name,int res){
+  LinearLayout l=group(true);l.setMinimumHeight(dp(58));l.setPadding(dp(12),dp(6),dp(8),dp(6));l.setClickable(true);
+  ImageView i=icon(res==0?R.drawable.ic_settings:res,INK,24);l.addView(i);TextView t=title(l,name,15);((LinearLayout.LayoutParams)t.getLayoutParams()).leftMargin=dp(res==0?0:9);
+  if(res==0){i.setVisibility(View.GONE);l.setGravity(Gravity.CENTER);l.setMinimumHeight(dp(48));}
+  paint(l,false);return l;
+ }
+ /** Выбранный вариант зелёный. */
+ void paint(View v,boolean on){
+  if(v.getTag()!=null&&(Boolean)v.getTag()==on)return;
+  v.setTag(on);v.setSelected(on);int ink=on?0xff10231a:0xffe3e9ef;LinearLayout l=(LinearLayout)v;
+  l.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),round(on?MINT:chipColor(),16),null));
+  ((ImageView)l.getChildAt(0)).setImageTintList(ColorStateList.valueOf(ink));View n=l.getChildAt(1);((TextView)(n instanceof ViewGroup?((ViewGroup)n).getChildAt(0):n)).setTextColor(ink);
+ }
 }

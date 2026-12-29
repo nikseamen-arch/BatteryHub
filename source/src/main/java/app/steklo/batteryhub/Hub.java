@@ -32,6 +32,8 @@ class Hub extends BroadcastReceiver {
  Probe active;
  /** Открытый экран управления колонкой. */
  Speaker speaker;
+ /** Открытый экран управления наушниками. */
+ Phones phones;
  boolean registered;
  private String own="";
  private long ownUntil;
@@ -215,6 +217,7 @@ class Hub extends BroadcastReceiver {
  }
  void off(){
   if(speaker!=null)speaker.lost();
+  if(phones!=null)phones.lost();
   if(active!=null)active.cancel();
   polls.clear();links.clear();since.clear();guesses.clear();h.removeCallbacks(pump);
  }
@@ -303,7 +306,7 @@ class Hub extends BroadcastReceiver {
  }
  private void pump(){
   h.removeCallbacks(pump);
-  if(!registered||active!=null||speaker!=null||!enabled())return;
+  if(!registered||active!=null||speaker!=null||phones!=null||!enabled())return;
   long now=SystemClock.elapsedRealtime();
   for(String id;(id=polls.next(now,auto()))!=null;){
    BluetoothDevice d=devices.get(id);

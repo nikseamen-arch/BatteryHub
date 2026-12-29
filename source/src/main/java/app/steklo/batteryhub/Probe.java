@@ -46,10 +46,7 @@ final class Probe extends BluetoothGattCallback {
   piped=true;Aap aap=new Aap();
   pipe=new Pipe(m->hub.h.post(()->hub.log(m)),b->hub.h.post(()->{
    if(!alive()||pipe==null)return;
-   boolean ok=aap.accept(b);String extra="";
-   // Ответ на приветствие и режим шума личных данных не содержат
-   if(Aap.code(b)<0||Aap.code(b)==9)for(int i=0;i<Math.min(b.length,18);i++)extra+=String.format(" %02x",b[i]);
-   hub.log("AAP "+aap.detail+extra);
+   boolean ok=aap.accept(b);if(ok)hub.log("AAP "+aap.detail);
    if(ok){target=id;success(Rules.AIRPODS,aap.level,aap.charging);}
   }),()->hub.h.post(this::air));
   pipe.start(hub,original);later(this::air,28000);

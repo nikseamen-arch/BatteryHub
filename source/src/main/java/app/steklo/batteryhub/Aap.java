@@ -10,6 +10,15 @@ final class Aap {
  /** Сообщает возможности телефона, идёт перед просьбой. */
  static final byte[] ABILITIES={4,0,4,0,77,0,-1,0,0,0,0,0,0,0};
  static final int SINGLE=1, CHARGING=1, ABSENT=4;
+ /** Режим шума: 1 выключено, 2 шумоподавление, 3 прозрачность. Колёсико: 1 наоборот, 2 обычно. */
+ static final int MODE=0x0d, CROWN=0x1c;
+ static boolean allowed(int field,int v){return field==MODE?v>=1&&v<=3:field==CROWN&&(v==1||v==2);}
+ static byte[] set(int field,int v){
+  if(!allowed(field,v))throw new IllegalArgumentException();
+  return new byte[]{4,0,4,0,9,0,(byte)field,(byte)v,0,0,0};
+ }
+ /** Сообщение о настройке: номер и значение, иначе null. */
+ static int[] control(byte[] a){return code(a)==9&&a.length>=8?new int[]{a[6]&255,a[7]&255}:null;}
  int level=-1;
  boolean charging;
  String detail="";

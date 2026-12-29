@@ -18,6 +18,11 @@ class Pipe {
  private final Runnable closed;
  private volatile Link link;
  private volatile boolean done;
+ /** Канал экрана управления остаётся открытым, разовый закрывается сам. */
+ boolean keep;volatile boolean settled;
+ private static boolean listed;
+ private final java.util.concurrent.ExecutorService out=java.util.concurrent.Executors.newSingleThreadExecutor();
+ void send(byte[] b){try{out.execute(()->{try{Link l=link;if(l!=null&&!done){OutputStream o=l.out();o.write(b);o.flush();}}catch(Exception e){if(!done)log.accept("AAP write "+e.getClass().getSimpleName());}});}catch(java.util.concurrent.RejectedExecutionException ignored){}}
  Pipe(Consumer<String> log,Consumer<byte[]> packet,Runnable closed){this.log=log;this.packet=packet;this.closed=closed;}
 
  /** Заход: одно приветствие и терпеливое ожидание. Второе приветствие в том же канале наушники отвергают с кодом 85. */
@@ -70,12 +75,12 @@ class Pipe {
    OutputStream o=l.out();o.write(Aap.HELLO);o.flush();
    if(!waitAnswer(patience)){if(!done&&l==link){log.accept("AAP no welcome");l.close();}return;}
    o.write(Aap.ABILITIES);o.flush();rest(300);
-   for(int i=0;!done&&l==link&&i<3;i++){o.write(Aap.LISTEN);o.flush();log.accept("AAP asked");rest(2500);}
+   for(int i=0;!done&&!settled&&l==link&&i<3;i++){o.write(Aap.LISTEN);o.flush();log.accept("AAP asked");rest(2500);}
    // Дальше ждать нечего
-   if(!done&&l==link)l.close();
+   if(!done&&l==link&&!(keep&&settled))l.close();
   }catch(Exception e){if(!done)log.accept("AAP write "+e.getClass().getSimpleName());}
  }
- void stop(){done=true;close();synchronized(this){notifyAll();}}
+ void stop(){done=true;out.shutdownNow();close();synchronized(this){notifyAll();}}
  private void close(){Link l=link;if(l!=null)try{l.close();}catch(IOException ignored){}}
 
  /** Публичного способа открыть этот канал в Android нет, поэтому скрытые конструкторы BluetoothSocket, новые первыми. */
@@ -89,7 +94,7 @@ class Pipe {
   Constructor<?>[] all=list();
   StringBuilder seen=new StringBuilder("AAP constructors="+all.length);
   for(Constructor<?> k:all){seen.append(" (");for(Class<?> t:k.getParameterTypes())seen.append(t.getSimpleName()).append(' ');seen.append(')');}
-  log.accept(seen.toString());
+  if(!listed){listed=true;log.accept(seen.toString());}
   ParcelUuid uuid=ParcelUuid.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a");int type=3,psm=Aap.PSM;
   Object[][] forms={{hub.adapter(),d,type,true,true,psm,uuid},{d,type,true,true,psm,uuid},{d,type,1,true,true,psm,uuid},{type,1,true,true,d,psm,uuid},{type,true,true,d,psm,uuid}};
   for(int i=0;i<forms.length;i++)for(Constructor<?> k:all)if(fits(k.getParameterTypes(),forms[i])){

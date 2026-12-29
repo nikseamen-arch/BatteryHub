@@ -297,8 +297,9 @@ public class AppTest {
   volatile boolean closed,up;boolean refuse,silent;boolean refuse85;int hello;int level=84,status=2;
   public void connect()throws java.io.IOException{if(refuse)throw new java.io.IOException("refused 11:22:33:44:55:66");}
   public java.io.InputStream in(){return new java.io.InputStream(){public int read(){return -1;}public int read(byte[] b,int o,int n)throws java.io.IOException{try{byte[] x=q.take();if(x.length==0)throw new java.io.IOException("closed");System.arraycopy(x,0,b,o,x.length);return x.length;}catch(InterruptedException e){return -1;}}};}
-  public java.io.OutputStream out(){return new java.io.OutputStream(){public void write(int x){}public void write(byte[] b){got.add(b);if(b==Aap.HELLO&&!silent){if(++hello>1||refuse85){q.add(b(1,0,4,0,0x85,0,1,0));up=false;}else{q.add(b(1,0,4,0,0,0,1,0));up=true;}}if(b==Aap.LISTEN&&!silent&&up){q.add(b(4,0,4,0,0x1d,0,9,9));q.add(b(4,0,4,0,4,0,1,1,1,level,status,1));}}};}
+  public java.io.OutputStream out(){return new java.io.OutputStream(){public void write(int x){}public void write(byte[] b){got.add(b);if(b.length==11&&b[4]==9){assertTrue(Aap.allowed(b[6],b[7]));if(!stubborn){box.put((int)b[6],(int)b[7]);q.add(b.clone());}return;}if(b==Aap.HELLO&&!silent){if(++hello>1||refuse85){q.add(b(1,0,4,0,0x85,0,1,0));up=false;}else{q.add(b(1,0,4,0,0,0,1,0));up=true;}}if(b==Aap.LISTEN&&!silent&&up){q.add(b(4,0,4,0,0x1d,0,9,9));if(control)box.forEach((k,v)->q.add(b(4,0,4,0,9,0,k,v,0,0,0)));q.add(b(4,0,4,0,4,0,1,1,1,level,status,1));}}};}
   public void close(){closed=true;q.add(new byte[0]);}
+  final Map<Integer,Integer> box=new LinkedHashMap<>(Map.of(0x0d,2,0x1c,2));boolean control,stubborn;
  }
  void real(int ms)throws Exception{for(int i=0;i<ms;i+=50){Thread.sleep(50);idle(50);}}
  @Test public void airpodsPipe()throws Exception{
@@ -324,5 +325,46 @@ public class AppTest {
  @Test public void pipeForms(){
   BluetoothDevice d=dev(MAX,"AirPods Max");assertTrue(Pipe.fits(new Class<?>[]{BluetoothDevice.class,int.class,boolean.class},new Object[]{d,3,true}));
   assertFalse(Pipe.fits(new Class<?>[]{BluetoothDevice.class,int.class,boolean.class},new Object[]{d,true,3}));assertFalse(Pipe.supported());
+ }
+ @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void earsControl()throws Exception{
+  BluetoothDevice d=dev(MAX,"AirPods Max");bond(d);shadowOf(d).setConnected(true);Pods[] pods={new Pods()};pods[0].control=true;Pipe.opener=(x,y)->pods[0];
+  try{
+   Main m=open();idle(2000);real(800);assertEquals(84,hub.value(MAX));assertFalse(m.remote(MAX));
+   hub.p.edit().putBoolean("remote",true).commit();assertTrue(m.remote(MAX));pods[0]=new Pods();pods[0].control=true;
+   Ears r=Robolectric.buildActivity(Ears.class,new Intent().putExtra("id",MAX)).setup().get();shotPage(r,"ears0");real(900);Phones s=hub.phones;
+   assertEquals(hub.p.getString("report",""),Phones.READY,s.state);assertEquals("Подключены",s.note);assertFalse("канал остаётся открытым",pods[0].closed);shotPage(r,"ears1");
+   real(3500);assertFalse(pods[0].closed);assertEquals(Phones.READY,s.state);
+   press(r.page,"Прозрачность");real(300);assertEquals(3,(int)pods[0].box.get(0x0d));assertEquals("Наушники приняли",s.note);assertTrue(s.changed());shotPage(r,"ears2");
+   press(r.page,"Наоборот");real(300);assertEquals(1,(int)pods[0].box.get(0x1c));
+   // Кнопка на самих наушниках
+   pods[0].q.add(b(4,0,4,0,9,0,0x0d,1,0,0,0));real(200);assertEquals(1,(int)s.values.get(0x0d));
+   // Зарядка приходит сама
+   pods[0].q.add(b(4,0,4,0,4,0,1,1,1,85,1,1));real(200);assertEquals(85,hub.value(MAX));
+   press(r.page,"Вернуть как было");real(500);assertEquals("{13=2, 28=2}",new TreeMap<>(pods[0].box).toString());assertFalse(s.changed());
+   // Отказ
+   pods[0].stubborn=true;press(r.page,"Выключено");real(200);assertEquals(Phones.SENDING,s.state);idle(3100);assertTrue(s.refused);assertEquals(2,(int)s.values.get(0x0d));assertEquals("Наушники не приняли настройку",s.note);
+   s.set(0x34,1);s.set(Aap.MODE,4);assertEquals(Phones.READY,s.state);
+   // Обрыв: тихо восстанавливаемся
+   Pods old=pods[0];pods[0]=new Pods();pods[0].control=true;old.close();real(500);assertEquals(Phones.SEARCH,s.state);real(6000);assertEquals(hub.p.getString("report",""),Phones.READY,s.state);
+   shadowOf(a).setEnabled(false);shadowOf(a).setState(BluetoothAdapter.STATE_OFF);hub.scan();assertEquals(Phones.FAILED,s.state);shotPage(r,"ears3");
+   r.onStop();assertNull(hub.phones);real(200);assertTrue(pods[0].closed);
+  }finally{Pipe.opener=null;}
+ }
+ void shotPage(Screen m,String name){float den=m.getResources().getDisplayMetrics().density;int w=(int)(390*den),h=(int)(844*den);View v=((ViewGroup)m.findViewById(android.R.id.content)).getChildAt(0);v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,w,h);Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.drawColor(0xff101114);v.draw(c);save(b,name);}
+ @Test public void monitorSleeps(){
+  BluetoothDevice d=dev(SONY,"WH");bond(d);shadowOf(d).setConnected(true);
+  ServiceController<Monitor> s=Robolectric.buildService(Monitor.class).create().startCommand(0,1);hub=s.get().hub;hub.p.edit().putBoolean("monitor",true).commit();
+  idle(180000);assertFalse("есть устройство",shadowOf(s.get()).isStoppedBySelf());
+  // Короткий обрыв не считается
+  shadowOf(d).setConnected(false);hub.links.clear();hub.changed();idle(30000);hub.links.up(SONY,false);hub.changed();idle(90000);assertFalse(shadowOf(s.get()).isStoppedBySelf());
+  hub.links.clear();hub.changed();idle(59000);assertFalse(shadowOf(s.get()).isStoppedBySelf());idle(2000);assertTrue(shadowOf(s.get()).isStoppedBySelf());s.destroy();assertNull(Monitor.self);
+  // Подключение будит
+  Intent up=new Intent(BluetoothDevice.ACTION_ACL_CONNECTED).putExtra(BluetoothDevice.EXTRA_DEVICE,d);while(shadowOf(app).getNextStartedService()!=null);
+  new Wake().onReceive(app,up);Intent run=shadowOf(app).getNextStartedService();assertNotNull(run);assertEquals(Monitor.class.getName(),run.getComponent().getClassName());
+  new Wake().onReceive(app,new Intent("other"));assertNull(shadowOf(app).getNextStartedService());
+  hub.p.edit().putBoolean("monitor",false).commit();new Wake().onReceive(app,up);assertNull(shadowOf(app).getNextStartedService());
+  // Прошивка не разрешила проснуться: служба остаётся, уведомление тихое
+  hub.p.edit().putBoolean("monitor",true).putBoolean("asleep",true).commit();ServiceController<Monitor> q=Robolectric.buildService(Monitor.class).create().startCommand(0,1);idle(5000);hub.links.clear();hub.changed();idle(120000);
+  assertFalse(shadowOf(q.get()).isStoppedBySelf());assertEquals("quiet",shadowOf(app.getSystemService(NotificationManager.class)).getNotification(1).getChannelId());
  }
 }

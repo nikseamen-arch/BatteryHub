@@ -47,6 +47,10 @@ class PacketTest {
   check(1,m.accept(b(4,0,4,0,4,0,1,1,1,85,1,1))?1:0);check(85,m.level);check(1,m.charging?1:0);
   for(byte[] bad:new byte[][]{{},b(4,0,4,0),b(4,0,4,0,4,0),b(4,0,4,0,4,0,1,1,1,84,2),b(4,0,4,0,9,0,1,1,1,84,2,1),b(4,0,4,0,4,0,1,1,1,101,2,1),b(4,0,4,0,4,0,1,1,1,84,4,1),b(4,0,4,0,4,0,2,4,1,84,2,1,2,1,83,2,1)})check(0,new Aap().accept(bad)?1:0);
   check(0,Aap.greeting(b(1,0,4,0,0,0,1,0,3)));check(0x85,Aap.greeting(b(1,0,4,0,0x85,0,1,0,3)));check(-1,Aap.greeting(b(4,0,4,0,4,0,1)));check(-1,Aap.greeting(b(1,0,4,0)));
+  same(b(4,0,4,0,9,0,0x0d,3,0,0,0),Aap.set(Aap.MODE,3));same(b(4,0,4,0,9,0,0x1c,1,0,0,0),Aap.set(Aap.CROWN,1));
+  int can=0;for(int f=0;f<256;f++)for(int v=0;v<256;v++)if(Aap.allowed(f,v))can++;check(5,can);
+  for(int[] bad:new int[][]{{Aap.MODE,0},{Aap.MODE,4},{Aap.CROWN,3},{0x34,1}})try{Aap.set(bad[0],bad[1]);throw new AssertionError("allowed");}catch(IllegalArgumentException e){n++;}
+  check(2,Aap.control(b(4,0,4,0,9,0,0x0d,2,0,0,0))[1]);check(1,Aap.control(b(4,0,4,0,9,0,0x0d))==null&&Aap.control(b(4,0,4,0,4,0,0x0d,2))==null?1:0);
   check(0x1d,Aap.code(b(4,0,4,0,0x1d,0,1)));
   System.out.println(n+" packet checks passed");
  }

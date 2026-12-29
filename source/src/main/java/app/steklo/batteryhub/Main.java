@@ -51,7 +51,7 @@ public class Main extends Screen {
  // Разрешения и действия
  public void onRequestPermissionsResult(int code,String[] names,int[] results){
   super.onRequestPermissionsResult(code,names,results);
-  if(code==2&&hub.allowed())try{startForegroundService(new Intent(this,Monitor.class));}
+  if(code==2&&hub.allowed())try{hub.p.edit().putBoolean("monitor",true).apply();startForegroundService(new Intent(this,Monitor.class));}
   catch(IllegalStateException|SecurityException e){hub.log("FGS "+e.getClass().getSimpleName());Toast.makeText(this,"Не удалось включить мониторинг, попробуйте ещё раз",Toast.LENGTH_LONG).show();}
   hub.scan();
   if(code==3&&pending!=null){String id=pending;pending=null;hub.ask(id);}
@@ -83,7 +83,7 @@ public class Main extends Screen {
  // Экран
  /** Всё, что видно на вкладке. Одинаковый снимок не перерисовывается и не сбивает нажатия. */
  private String snapshot(){
-  StringBuilder b=new StringBuilder().append(tab).append(expanded).append(hub.p.getInt("theme",0)).append(hub.allowed()).append(hub.canScan()).append(hub.enabled()).append(Monitor.self!=null);
+  StringBuilder b=new StringBuilder().append(tab).append(expanded).append(hub.p.getInt("theme",0)).append(hub.allowed()).append(hub.canScan()).append(hub.enabled()).append(Monitor.self!=null).append(hub.p.getBoolean("monitor",false));
   if(tab==1)return b.append(hub.p.getBoolean("showPhone",false)).append(widgets()).toString();
   List<String> all=new ArrayList<>(hub.present());all.addAll(hub.devices.keySet());all.addAll(hub.past());all.add(Hub.PHONE);
   b.append(hub.visible(Hub.PHONE)).append(hub.p.getBoolean("remote",false)).append(hub.p.getBoolean("paired",true));
@@ -95,6 +95,7 @@ public class Main extends Screen {
  String status(String id){return hub.active!=null&&hub.active.id.equals(id)?"Читаю заряд…":hub.polls.asked(id)?"В очереди…":hub.note(id);}
  void render(){
   if(isFinishing())return;
+  if(Monitor.self==null&&hub.p.getBoolean("monitor",false)&&hub.allowed()&&!hub.present().isEmpty()&&hub.ui==ui)Wake.start(hub,false);
   String now=snapshot();
   if(now.equals(drawn))return;
   drawn=now;
@@ -192,12 +193,12 @@ public class Main extends Screen {
   box.setPadding(dp(16),dp(14),dp(phone?16:10),dp(phone?10:4));
   if(!phone){row.setPadding(0,0,dp(6),0);((LinearLayout.LayoutParams)bar.getLayoutParams()).rightMargin=dp(6);}
  }
- boolean remote(String id){return hub.p.getBoolean("remote",false)&&Probe.kind(hub,id)==1&&hub.link(id)==Links.ON;}
+ boolean remote(String id){int k=Probe.kind(hub,id);return hub.p.getBoolean("remote",false)&&(k==1||k==2&&Pipe.supported())&&hub.link(id)==Links.ON;}
  View tune(String id){
   LinearLayout l=group(true);l.setMinimumHeight(dp(48));l.setPadding(dp(14),0,dp(16),0);l.setClickable(true);l.setContentDescription("Управление, "+hub.name(id));
   l.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),round(chipColor(),16),null));
   l.addView(icon(R.drawable.ic_settings,MINT,20));TextView t=title(l,"Управление",15);t.setTextColor(MINT);((LinearLayout.LayoutParams)t.getLayoutParams()).leftMargin=dp(8);
-  tap(l,()->startActivity(new Intent(this,Remote.class).putExtra("id",id)));return l;
+  tap(l,()->startActivity(new Intent(this,Probe.kind(hub,id)==2?Ears.class:Remote.class).putExtra("id",id)));return l;
  }
  /** Отключённое устройство с прошлым замером. */
  void quiet(String id){
@@ -211,16 +212,17 @@ public class Main extends Screen {
   LinearLayout display=card();title(display,"Отображение",18);
   toggle(display,"Показывать заряд телефона","showPhone");
   toggle(display,"Другие сопряжённые устройства","paired");
+  boolean on=hub.p.getBoolean("monitor",false)||Monitor.self!=null;
   LinearLayout box=card();title(box,"Фоновое наблюдение",18);
-  gap(text(box,"Показывает заряд в шторке и предупреждает о низком. После перезагрузки телефона включите снова.",14,SOFT),6);
+  gap(text(box,"Показывает заряд в шторке и предупреждает о низком. Когда ничего не подключено, уведомление исчезает и вернётся само."+(hub.visible(Hub.PHONE)?" Предупреждений о заряде телефона в это время нет.":"")+(on&&Monitor.self==null?"\n\nСейчас ждёт подключения.":""),14,SOFT),6);
   toggle(box,"Автозапрос, примерно каждые 5 минут","auto");
   toggle(box,"Предупреждения 20, 10 и 5%","alerts");
-  button(box,Monitor.self==null?"Включить мониторинг":"Остановить мониторинг",Monitor.self==null,()->{
-   if(Monitor.self!=null)stopService(new Intent(this,Monitor.class));
+  button(box,on?"Остановить мониторинг":"Включить мониторинг",!on,()->{
+   if(on){hub.p.edit().putBoolean("monitor",false).apply();stopService(new Intent(this,Monitor.class));hub.changed();}
    else requestPermissions(new String[]{CONNECT,SCAN,NOTIFY},2);
   });
-  LinearLayout speaker=card();title(speaker,"Управление JBL Go 5",18);
-  gap(text(speaker,"Подсветка, эквалайзер и Playtime Boost. Приложение меняет настройки колонки только по вашему нажатию.",14,SOFT),6);
+  LinearLayout speaker=card();title(speaker,"Управление устройствами",18);
+  gap(text(speaker,"JBL Go 5 и AirPods Max"+(Pipe.supported()?"":" (им нужен Android 17)")+". Приложение меняет настройки только по вашему нажатию.",14,SOFT),6);
   toggle(speaker,"Включить управление","remote");
   LinearLayout style=card();title(style,"Оформление",18);
   button(style,amoled()?"Тема: AMOLED":"Тема: графит",false,()->{hub.p.edit().putInt("theme",amoled()?0:1).apply();hub.changed();});
