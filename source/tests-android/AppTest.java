@@ -32,7 +32,7 @@ public class AppTest {
   for(BluetoothDevice d:new BluetoothDevice[]{go,max,sony})shadowOf(d).setConnected(true);
   shadowOf(watch).setBluetoothClass(cls(0x704));shadowOf(sony).setBluetoothClass(cls(0x404));
   ActivityController<Main> c=Robolectric.buildActivity(Main.class).setup();hub=c.get().hub;idle(100);
-  value(GO,50,2,"JBL Go 5");value(MAX,70,5,"Apple BLE ≈");value(SONY,18,1,"Android");value(WATCH,42,190,"BLE");
+  shadowOf(car).setBluetoothClass(cls(0x540));value(GO,50,2,"JBL Go 5");value(MAX,70,5,"Apple BLE ≈");value(SONY,18,1,"Android");value(WATCH,42,190,"BLE");
   for(String id:new String[]{GO,MAX,SONY})hub.since.put(id,now-60*60000L);
   hub.changed();idle(50);last=c.get();return c;
  }
@@ -131,7 +131,7 @@ public class AppTest {
   hub.ask(GO);assertTrue(hub.active.manual);hit("11:00:00:00:00:01");
   Probe p=jblReady(a.getRemoteDevice("11:00:00:00:00:01"));p.onCharacteristicChanged(g,rx(),MODEL);p.onCharacteristicChanged(g,rx(),level(64));idle(0);
   assertEquals(-1,hub.value(GO));assertTrue(all(m.page).contains("заряд 64%"));
-  hub.confirm(GO,true);assertEquals(64,hub.value(GO));assertEquals("",hub.error(GO));
+  hub.confirm(GO,hub.guess(GO),true);assertEquals(64,hub.value(GO));assertEquals("",hub.error(GO));
  }
  @Test public void stopEndsBackground(){
   BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);shadowOf(d).setConnected(true);
@@ -161,6 +161,37 @@ public class AppTest {
  @Test public void renamedSpeakerKeepsModel(){
   BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);hub=Robolectric.buildActivity(Main.class).setup().get().hub;shadowOf(d).setName("Кухня");hub.scan();
   assertEquals("Кухня",hub.name(GO));assertEquals(1,Probe.kind(hub,GO));
+ }
+ /** Часы имитации не идут вместе с таймерами, поэтому возраст задаётся явно. */
+ Hub.Guess aged(int v,long ms){Hub.Guess g=new Hub.Guess(v,"JBL Go 5","x",true);try{java.lang.reflect.Field f=Hub.Guess.class.getDeclaredField("at");f.setAccessible(true);f.set(g,System.currentTimeMillis()-ms);}catch(Exception e){throw new RuntimeException(e);}hub.guesses.put(GO,g);return g;}
+ void shift(String id,long ms){hub.p.edit().putLong("t"+id,hub.measured(id)-ms).commit();}
+ boolean warned(){return shadowOf(app.getSystemService(NotificationManager.class)).getNotification(SONY,2)!=null;}
+ Main open(){Main m=Robolectric.buildActivity(Main.class).setup().get();hub=m.hub;return m;}
+ @Test public void oldQuestion(){
+  BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);shadowOf(d).setConnected(true);ActivityController<Main> c=Robolectric.buildActivity(Main.class).setup();hub=c.get().hub;idle(1700);
+  // Ушли в приложение JBL на 3 минуты и вернулись: вопрос на месте, пишется время самого замера
+  aged(50,180000);c.pause().stop();idle(180000);c.restart().start().resume();
+  Hub.Guess g=hub.guess(GO);assertNotNull(g);hub.confirm(GO,g,true);assertEquals(50,hub.value(GO));assertTrue(hub.age(GO)>=170000);
+  // Более свежий замер снимает вопрос, старая кнопка ничего не пишет
+  g=aged(50,1000);hub.record(GO,35,Rules.JBL);assertNull(hub.guess(GO));hub.confirm(GO,g,true);assertEquals(35,hub.value(GO));
+  aged(60,11*60000);shift(GO,20*60000);assertNull(hub.guess(GO));
+ }
+ @Test public void noBatteryIsNotRepeated(){
+  BluetoothDevice d=dev(WATCH,"Mouse");shadowOf(d).setType(BluetoothDevice.DEVICE_TYPE_LE);bond(d);shadowOf(d).setConnected(true);open();idle(1700);
+  assertNotNull(hub.active);hub.p.edit().putInt("ble"+WATCH,0).commit();hub.finished(hub.active,false);
+  for(int i=0;i<180;i++){idle(60000);assertNull(hub.active);}
+  hub.ask(WATCH);assertNotNull("вручную можно",hub.active);
+ }
+ @Test public void reconnectReadsAgain(){
+  BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);shadowOf(d).setConnected(true);open();idle(1000);hub.record(GO,70,Rules.JBL,true);assertTrue(hub.charging(GO));
+  acl(d,false,1);assertFalse(hub.charging(GO));idle(90000);shift(GO,90000);acl(d,true,1);assertFalse("молния до нового замера",hub.charging(GO));idle(3000);assertNotNull("запрос сразу",hub.active);
+ }
+ @Test public void warningsStayUseful(){
+  BluetoothDevice d=dev(SONY,"WH");bond(d);shadowOf(d).setConnected(true);ServiceController<Monitor> s=Robolectric.buildService(Monitor.class).create().startCommand(0,1);hub=s.get().hub;idle(5000);
+  hub.record(SONY,24,"Android");idle(86400000);hub.record(SONY,4,"Android");assertTrue(warned());hub.record(SONY,4,"Android",true);assertFalse(warned());s.destroy();
+ }
+ @Test public void disconnectStopsManual(){
+  BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);shadowOf(d).setConnected(true);open();idle(5000);if(hub.active!=null)hub.finished(hub.active,true);hub.ask(GO);assertTrue(hub.active.manual);acl(d,false,1);assertNull(hub.active);
  }
  @Test public void noPermission(){
   shadowOf(app).denyPermissions("android.permission.BLUETOOTH_CONNECT","android.permission.BLUETOOTH_SCAN");

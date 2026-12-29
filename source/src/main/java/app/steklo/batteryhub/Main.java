@@ -51,6 +51,16 @@ public class Main extends Activity {
  }
  ImageView icon(int res,int color,int size){ImageView v=new ImageView(this);v.setImageResource(res);v.setImageTintList(ColorStateList.valueOf(color));v.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));return v;}
  ImageView chip(int res,int color){ImageView v=icon(res,color,44);int p=dp(10);v.setPadding(p,p,p,p);v.setBackground(round(chipColor(),14));v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return v;}
+ /** Рисунок устройства. Для незнакомого типа остаётся значок. */
+ ImageView picture(String id,int size,boolean quiet){
+  int res=hub.icon(id),pic=res==R.drawable.ic_speaker?R.drawable.pic_speaker:res==R.drawable.ic_watch?R.drawable.pic_watch:res==R.drawable.ic_phone?R.drawable.pic_phone
+   :res!=R.drawable.ic_headphones?0:Probe.kind(hub,id)==2?R.drawable.pic_headphones_light:R.drawable.pic_headphones_dark;
+  ImageView v;
+  if(pic==0){v=chip(res,quiet?Show.GRAY:INK);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(44),dp(44));p.setMargins(dp((size-44)/2f),dp((size-44)/2f),dp((size-44)/2f),dp((size-44)/2f));v.setLayoutParams(p);return v;}
+  v=new ImageView(this);v.setImageResource(pic);v.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+  if(quiet){android.graphics.ColorMatrix m=new android.graphics.ColorMatrix();m.setSaturation(0);v.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));v.setImageAlpha(150);}
+  return v;
+ }
  ImageView refresh(String id){
   ImageView v=icon(R.drawable.ic_refresh,MINT,48);int p=dp(12);v.setPadding(p,p,p,p);
   v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),null,round(-1,24)));
@@ -82,7 +92,8 @@ public class Main extends Activity {
  // Разрешения и действия
  public void onRequestPermissionsResult(int code,String[] names,int[] results){
   super.onRequestPermissionsResult(code,names,results);
-  if(code==2&&hub.allowed())startForegroundService(new Intent(this,Monitor.class));
+  if(code==2&&hub.allowed())try{startForegroundService(new Intent(this,Monitor.class));}
+  catch(IllegalStateException|SecurityException e){hub.log("FGS "+e.getClass().getSimpleName());Toast.makeText(this,"Не удалось включить мониторинг, попробуйте ещё раз",Toast.LENGTH_LONG).show();}
   hub.scan();
   if(code==3&&pending!=null){String id=pending;pending=null;hub.ask(id);}
  }
@@ -118,9 +129,10 @@ public class Main extends Activity {
   if(tab==2)return b.append(hub.p.getBoolean("showPhone",false)).append(widgets()).toString();
   List<String> all=new ArrayList<>(hub.present());all.addAll(hub.devices.keySet());all.addAll(hub.past());all.add(Hub.PHONE);
   b.append(hub.visible(Hub.PHONE)).append(hub.p.getBoolean("paired",true));
-  for(String id:all)b.append('|').append(hub.name(id)).append(hub.level(id)).append(hub.color(id)).append(status(id)).append(hub.error(id)).append(hub.guesses.containsKey(id)).append(busy(id));
+  for(String id:all)b.append('|').append(hub.name(id)).append(hub.level(id)).append(hub.color(id)).append(status(id)).append(hub.error(id)).append(asked(id)).append(busy(id));
   return b.toString();
  }
+ String asked(String id){Hub.Guess g=hub.guess(id);return g==null?"":g.level+"@"+g.at;}
  boolean busy(String id){return hub.active!=null&&hub.active.id.equals(id)||hub.polls.asked(id);}
  String status(String id){return hub.active!=null&&hub.active.id.equals(id)?"Читаю заряд…":hub.polls.asked(id)?"В очереди…":hub.note(id);}
  List<String> logged(){
@@ -198,16 +210,16 @@ public class Main extends Activity {
  void device(String id){
   boolean phone=id.equals(Hub.PHONE);
   int v=hub.value(id),color=hub.color(id);
-  Hub.Guess guess=hub.guesses.get(id);String error=busy(id)||guess!=null?"":hub.error(id);
+  Hub.Guess guess=hub.guess(id);String error=busy(id)||guess!=null?"":hub.error(id);
   LinearLayout box=card(),row=group(true);box.addView(row);
-  row.addView(chip(hub.icon(id),INK));
+  row.addView(picture(id,76,false));
   TextView n=flex(name(row,id,18));((LinearLayout.LayoutParams)n.getLayoutParams()).setMargins(dp(12),0,dp(12),0);
   if(hub.charging(id)&&error.isEmpty()&&guess==null)row.addView(icon(R.drawable.ic_bolt,color,28));
-  text(row,hub.level(id),36,error.isEmpty()?color:Show.GRAY).setTypeface(Typeface.DEFAULT_BOLD);
+  text(row,hub.level(id),34,error.isEmpty()?color:Show.GRAY).setTypeface(Typeface.DEFAULT_BOLD);
   if(guess!=null){
    String level=Show.level(guess.level,Rules.rank(guess.source)==0);
    gap(text(box,Probe.kind(hub,id)==2?"Рядом нашлись одни AirPods Max, заряд "+level+". Это ваши наушники?":"Рядом нашлась одна такая колонка, заряд "+level+". Сверьте с приложением JBL: она ваша?",15,BODY),8);
-   button(box,Probe.kind(hub,id)==2?"Да, мои":"Да, моя",true,()->hub.confirm(id,true));button(box,"Нет",false,()->hub.confirm(id,false));return;
+   button(box,Probe.kind(hub,id)==2?"Да, мои":"Да, моя",true,()->hub.confirm(id,guess,true));button(box,"Нет",false,()->hub.confirm(id,guess,false));return;
   }
   if(!error.isEmpty()){
    gap(text(box,error+(v<0?"":" Показан прошлый замер, "+Show.age(hub.age(id))+"."),15,BODY),8);
@@ -217,7 +229,7 @@ public class Main extends Activity {
   LayerDrawable track=new LayerDrawable(new Drawable[]{round(0xff363b45,4),new ClipDrawable(round(color,4),Gravity.START,ClipDrawable.HORIZONTAL)});
   track.setId(0,android.R.id.background);track.setId(1,android.R.id.progress);
   bar.setProgressDrawable(track);bar.setProgress(Math.max(0,v));bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-  box.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));gap(bar,10);
+  box.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));gap(bar,8);
   LinearLayout foot=group(true);foot.setMinimumHeight(dp(phone?32:48));box.addView(foot,new LinearLayout.LayoutParams(-1,-2));
   flex(text(foot,status(id),14,SOFT)).setPadding(0,dp(8),0,dp(8));
   if(!phone&&!busy(id))foot.addView(refresh(id));
@@ -227,7 +239,7 @@ public class Main extends Activity {
  /** Отключённое устройство с прошлым замером. */
  void quiet(String id){
   LinearLayout l=card(quietColor());l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);l.setPadding(dp(16),dp(12),dp(16),dp(12));
-  l.addView(chip(hub.icon(id),Show.GRAY));
+  l.addView(picture(id,56,true));
   LinearLayout words=flex(group(false));l.addView(words);((LinearLayout.LayoutParams)words.getLayoutParams()).setMargins(dp(12),0,dp(12),0);
   name(words,id,16).setTextColor(0xffd0d6de);text(words,status(id),14,Show.GRAY);
   title(l,hub.level(id),24).setTextColor(Show.GRAY);

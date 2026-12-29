@@ -26,7 +26,7 @@ final class Polls {
  }
  void done(String id,boolean ok,long now){
   int n=ok?0:fails.getOrDefault(id,0)+1;
-  if(due.containsKey(id)){fails.put(id,n);due.put(id,now+delay(n));}
+  if(due.containsKey(id)){fails.put(id,n);due.put(id,now+(ok?INTERVAL:delay(n-1)));}
  }
  /** Сколько ждать до ближайшего фонового запроса, -1 если ждать нечего. */
  long pause(long now){

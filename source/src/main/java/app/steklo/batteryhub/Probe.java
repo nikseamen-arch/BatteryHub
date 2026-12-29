@@ -11,7 +11,7 @@ final class Probe extends BluetoothGattCallback {
  final BluetoothDevice original;
  final String id;
  final int mode;
- final boolean manual;
+ final boolean manual, wasOn;
  final P4 p4=new P4();
  private final Object token=new Object();
  private BluetoothGatt current;
@@ -31,7 +31,7 @@ final class Probe extends BluetoothGattCallback {
  /** Модель запоминается, поэтому переименование аксессуара её не сбивает. */
  static int kind(Hub h,String id){return h.p.getInt("kind"+id,byName(h.p.getString("name"+id,"")));}
 
- Probe(Hub h,BluetoothDevice d,boolean manual){hub=h;original=d;id=d.getAddress();mode=kind(h,id);this.manual=manual;}
+ Probe(Hub h,BluetoothDevice d,boolean manual){hub=h;original=d;id=d.getAddress();mode=kind(h,id);this.manual=manual;wasOn=h.links.on(id);}
 
  private void later(Runnable r,long ms){hub.h.postAtTime(r,token,SystemClock.uptimeMillis()+ms);}
  private boolean alive(){return hub.active==this;}
@@ -69,8 +69,8 @@ final class Probe extends BluetoothGattCallback {
     if(apple.put(address,v)==null){byte[] b=r.getManufacturerSpecificData(76);hub.log("Apple battery="+Integer.toHexString(b[6]&255)+" status="+Integer.toHexString(b[7]&255));}
    }
    hits.put(address,result.getDevice());
-   long now=SystemClock.elapsedRealtime();
-   seen.computeIfAbsent(address,k->new long[]{now,now})[1]=now;
+   long at=Math.min(SystemClock.elapsedRealtime(),result.getTimestampNanos()/1000000);
+   long[] t=seen.computeIfAbsent(address,k->new long[]{at,at});t[0]=Math.min(t[0],at);t[1]=Math.max(t[1],at);
   });}
  };
  private void stopScan(){try{if(scanner!=null)scanner.stopScan(callback);}catch(Exception ignored){}scanner=null;}
@@ -79,9 +79,12 @@ final class Probe extends BluetoothGattCallback {
   if(!alive()||scanner==null)return;
   stopScan();hub.log("BLE candidates="+hits.size());
   BluetoothDevice pick=hits.get(id);
-  if(pick==null)pick=hits.get(bound());
+  long[] known=seen.get(bound());
+  // Сверенный сигнал берём, только если он ещё звучит, а не остался от прежнего адреса
+  if(pick==null&&known!=null&&SystemClock.elapsedRealtime()-known[1]<2000)pick=hits.get(bound());
   if(pick==null&&hits.size()>1)pick=latest();
   if(pick==null&&hits.size()>1){
+   hub.p.edit().putLong("crowd"+id,System.currentTimeMillis()).apply();
    fail(mode==1?"Рядом несколько колонок Go 5, не могу понять, чей это заряд. Выключите вторую и повторите.":"Рядом несколько AirPods Max, не могу понять, чей это заряд. Уберите вторые и повторите.");
    return;
   }
@@ -123,7 +126,7 @@ final class Probe extends BluetoothGattCallback {
   if(!alive())return;
   close();
   boolean same=target.equals(id),confirmed=!bound().isEmpty();
-  int verdict=Rules.bind(same,confirmed,target.equals(bound()),hub.value(id),hub.age(id),v);
+  int verdict=Rules.bind(same,confirmed,target.equals(bound()),hub.crowd(id),hub.value(id),hub.age(id),v);
   hub.log("END "+source+" value="+v+" charging="+charging+" same="+same+" confirmed="+confirmed+" ask="+(verdict==Rules.ASK));
   if(verdict==Rules.ASK)hub.guesses.put(id,new Hub.Guess(v,source,target,charging));
   else hub.record(id,v,source,charging);
@@ -188,8 +191,8 @@ final class Probe extends BluetoothGattCallback {
   int result=g.writeCharacteristic(send,P4.read(13),writeType());
   hub.log("P4 GET 13 status="+result);
   if(result!=0){jblError="Колонка отклонила запрос.";standard();return;}
-  later(()->{if(waitingJbl)hub.log("P4 GET 4 status="+g.writeCharacteristic(send,P4.read(4),writeType()));},2000);
-  later(()->{if(waitingJbl){jblError=silence();hub.log("JBL "+jblError);standard();}},5500);
+  later(()->run(g,()->{if(waitingJbl)hub.log("P4 GET 4 status="+g.writeCharacteristic(send,P4.read(4),writeType()));}),2000);
+  later(()->run(g,()->{if(waitingJbl){jblError=silence();hub.log("JBL "+jblError);standard();}}),5500);
  });}
  /** Почему фирменный канал не дал процент. */
  private String silence(){

@@ -36,6 +36,10 @@ class StateTest {
   l=new Links();l.up("m",true);eq(false,l.down("m",true));eq(0,l.count());
   // Без общего признака связи ACL-устройство без профилей не выбрасывается
   l=new Links();l.up("k",false);g=l.begin(ACL,A2DP);l.skip(g,ACL);l.snapshot(g,A2DP,ids());eq(Links.ON,l.state("k"));
+  // Только LE Audio: отключение снимает статус
+  Links a=new Links();int b=a.begin(Links.LE_AUDIO);a.snapshot(b,Links.LE_AUDIO,ids("x"));a.down("x",true);eq(Links.OFF,a.state("x"));
+  // Отключение раньше первого ответа не теряется, новое подключение работает
+  a=new Links();b=a.begin(Links.GATT);a.down("x",true);eq(Links.OFF,a.state("x"));a.snapshot(b,Links.GATT,ids("x"));eq(Links.OFF,a.state("x"));a.up("x",true);eq(Links.ON,a.state("x"));
   l.unsure();eq(Links.MAYBE,l.state("k"));l.clear();eq(Links.OFF,l.state("k"));
  }
  static void polls(){
@@ -46,11 +50,14 @@ class StateTest {
   // Обе колонки обслуживаются по очереди, даже если первая не отвечает
   eq("a",q.next(0,true));q.done("a",false,0);eq("b",q.next(0,true));q.done("b",true,0);
   eq("-",Objects.toString(q.next(m,true),"-"));eq(5*m,q.pause(0));
-  eq("b",q.next(6*m,true));q.done("b",true,6*m);eq("a",q.next(10*m,true));q.done("a",false,10*m);eq(true,q.next(29*m,true).equals("b"));
-  q.done("b",true,29*m);eq("a",q.next(30*m,true));
+  eq("a",q.next(6*m,true));q.done("a",false,6*m);eq("b",q.next(6*m,true));q.done("b",true,6*m);
+  eq("b",q.next(15*m,true));q.done("b",true,15*m);eq("a",q.next(16*m,true));q.done("a",false,16*m);
+  // Паузы после ошибок подряд: 5, 10, 20, 30, 30
+  Polls e=new Polls();e.watch("x",0);long at=0;for(int w:new int[]{5,10,20,30,30}){e.done("x",false,at);eq(w*m,e.pause(at));at+=w*m;}
+  e.done("x",true,at);eq(5*m,e.pause(at));e.done("x",false,at);eq(5*m,e.pause(at));
   // Ручной запрос первый, без дублей, работает без автоопроса и сбрасывает паузу
   q.ask("a");q.ask("a");eq("a",q.next(0,false));eq(true,q.wasManual);eq("-",Objects.toString(q.next(0,false),"-"));
-  q.done("a",false,0);eq("-",Objects.toString(q.next(9*m,true),"-"));eq("a",q.next(10*m,true));eq(false,q.wasManual);
+  q.done("a",false,0);eq("-",Objects.toString(q.next(4*m,true),"-"));eq("a",q.next(5*m,true));eq(false,q.wasManual);
   q.unwatch("a");q.done("a",true,0);eq("b",q.next(99*m,true));q.clear();eq(-1L,q.pause(0));
  }
  /** Прогоняет замеры и возвращает объявленные пороги. */
@@ -66,9 +73,12 @@ class StateTest {
   long m=Polls.MINUTE;
   eq(false,Rules.accept(Rules.ANDROID,Rules.JBL,m));eq(true,Rules.accept(Rules.ANDROID,Rules.JBL,10*m));
   eq(false,Rules.accept(Rules.APPLE,Rules.ANDROID,m));eq(true,Rules.accept(Rules.BLE,Rules.ANDROID,0));eq(true,Rules.accept(Rules.ANDROID,"",0));
-  eq(Rules.WRITE,Rules.bind(true,false,false,-1,0,50));eq(Rules.ASK,Rules.bind(false,false,false,-1,0,50));
-  eq(Rules.WRITE,Rules.bind(false,true,true,90,m,10));eq(Rules.WRITE,Rules.bind(false,true,false,50,5*m,48));
-  eq(Rules.ASK,Rules.bind(false,true,false,50,5*m,90));eq(Rules.WRITE,Rules.bind(false,true,false,50,300*m,90));
+  long h=60*m;
+  eq(Rules.WRITE,Rules.bind(true,false,false,true,-1,0,50));eq(Rules.ASK,Rules.bind(false,false,false,false,-1,0,50));
+  eq(Rules.WRITE,Rules.bind(false,true,true,true,90,m,10));eq(Rules.WRITE,Rules.bind(false,true,false,false,50,5*m,45));
+  eq(Rules.ASK,Rules.bind(false,true,false,false,50,5*m,90));eq(Rules.ASK,Rules.bind(false,true,false,false,50,31*m,90));
+  eq(Rules.ASK,Rules.bind(false,true,false,true,50,5*m,50));eq(Rules.WRITE,Rules.bind(false,true,false,false,50,2*h,100));eq(Rules.WRITE,Rules.bind(false,true,false,false,90,24*h,10));
+  eq(Rules.ASK,Rules.bind(false,true,false,false,90,h,40));
  }
  static void addresses(){
   eq(1,Rules.newest(new long[]{0,3500},new long[]{3000,6000},6000));

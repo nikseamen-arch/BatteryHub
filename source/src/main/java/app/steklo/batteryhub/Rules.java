@@ -44,13 +44,15 @@ class Rules {
  static final int WRITE=0, ASK=1;
  /**
   * Можно ли записать показание, полученное по найденному рядом сигналу.
-  * same — сигнал с адреса самого устройства; confirmed — владелец уже сверил показание;
-  * known — тот же сигнал, что при сверке; old и age — прошлый замер.
+  * same — сигнал с адреса самого устройства; confirmed — владелец уже сверил показание; known — тот же сигнал, что при сверке;
+  * crowd — недавно рядом были видны два таких устройства сразу; old и age — прошлый замер.
+  * Незнакомый адрес принимается, только если заряд мог так измениться: до 40 пунктов в час вверх и до 25 вниз, плюс 15.
   */
- static int bind(boolean same,boolean confirmed,boolean known,int old,long age,int v){
+ static int bind(boolean same,boolean confirmed,boolean known,boolean crowd,int old,long age,int v){
   if(same||confirmed&&known)return WRITE;
-  if(!confirmed)return ASK;
-  boolean recent=old>=0&&age>=0&&age<30*Polls.MINUTE;
-  return recent&&Math.abs(old-v)>15?ASK:WRITE;
+  if(!confirmed||crowd)return ASK;
+  if(old<0||age<0)return WRITE;
+  double room=15+age/3600000d*(v>old?40:25);
+  return Math.abs(old-v)>room?ASK:WRITE;
  }
 }

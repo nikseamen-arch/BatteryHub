@@ -6,6 +6,8 @@ final class Links {
  static final int OFF=0, MAYBE=1, ON=2;
  /** Псевдопрофиль: общий признак связи от самой системы. */
  static final int ACL=0;
+ /** Номера профилей Android. */
+ static final int GATT=7, LE_AUDIO=22;
  private final Map<String,Integer> state=new LinkedHashMap<>();
  private final Map<String,Long> came=new HashMap<>(), gone=new HashMap<>();
  private final Set<String> classic=new HashSet<>(), le=new HashSet<>(), found=new HashSet<>(), profiled=new HashSet<>();
@@ -14,7 +16,7 @@ final class Links {
  private long clock, began;
  private boolean failed, aclAnswered, ready;
 
- int state(String id){Integer s=state.get(id);return s==null?(ready?OFF:MAYBE):s;}
+ int state(String id){Integer s=state.get(id);return s!=null?s:ready||gone.containsKey(id)?OFF:MAYBE;}
  boolean on(String id){return state(id)==ON;}
  List<String> present(){return new ArrayList<>(state.keySet());}
  int count(){int n=0;for(int s:state.values())if(s==ON)n++;return n;}
@@ -32,7 +34,7 @@ final class Links {
    Long left=gone.get(id);
    if(left!=null&&left>began)continue;
    found.add(id);state.put(id,ON);
-   if(profile!=ACL&&profile!=7){classic.add(id);profiled.add(id);}
+   if(profile!=ACL&&profile!=GATT){(profile==LE_AUDIO?le:classic).add(id);profiled.add(id);}
   }
   if(waiting.isEmpty())settle();
  }
@@ -63,7 +65,7 @@ final class Links {
   boolean known=(overLe?le:classic).remove(id);
   if((overLe?classic:le).contains(id))return false;
   if(overLe&&!known){
-   if(!state.containsKey(id))return false;
+   if(!state.containsKey(id)){gone.put(id,++clock);return false;}
    state.put(id,MAYBE);return true;
   }
   gone.put(id,++clock);drop(id);return false;

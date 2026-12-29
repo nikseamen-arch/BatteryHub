@@ -7,13 +7,17 @@ import static android.bluetooth.BluetoothDevice.*;
 
 /** Состояние процесса: устройства, связь, замеры, очередь запросов. Работает в главном потоке. */
 class Hub extends BroadcastReceiver {
- static final String VERSION="1.1.3";
+ static final String VERSION="1.1.4";
  static final String LEVEL="android.bluetooth.device.action.BATTERY_LEVEL_CHANGED";
  static final String PHONE="phone";
  static Hub instance;
 
  /** Показание, которое владелец ещё не подтвердил. */
- static final class Guess{final int level;final String source,address;final boolean charging;Guess(int v,String s,String a,boolean c){level=v;source=s;address=a;charging=c;}}
+ static final class Guess{
+  static final long LIFE=10*60000L;
+  final int level;final String source,address;final boolean charging;final long at=System.currentTimeMillis();
+  Guess(int v,String s,String a,boolean c){level=v;source=s;address=a;charging=c;}
+ }
 
  final Context c;
  final SharedPreferences p;
@@ -53,16 +57,23 @@ class Hub extends BroadcastReceiver {
  /** Последняя ошибка, если после неё не было успешного замера. Неудача фонового запроса не заслоняет свежий замер. */
  String error(String id){return p.getLong("errt"+id,0)>measured(id)&&(p.getBoolean("errm"+id,false)||stale(id))?p.getString("err"+id,""):"";}
 
+ /** Вопрос о привязке, пока он не устарел. */
+ Guess guess(String id){
+  Guess g=guesses.get(id);
+  if(g!=null&&(g.at<=measured(id)||Math.abs(System.currentTimeMillis()-g.at)>Guess.LIFE)){guesses.remove(id);return null;}
+  return g;
+ }
+ private boolean session(String id){Long from=since.get(id);return from!=null&&measured(id)>=from;}
+
  // Единое представление
  int link(String id){return PHONE.equals(id)?Links.ON:links.state(id);}
  boolean approx(String id){return Rules.rank(source(id).isEmpty()?Rules.ANDROID:source(id))==0;}
  boolean stale(String id){
   if(value(id)<0)return true;
-  Long from=since.get(id);
-  return Show.stale(link(id),age(id),!PHONE.equals(id)&&Rules.polled(source(id)),PHONE.equals(id)||from!=null&&measured(id)>=from);
+  return Show.stale(link(id),age(id),!PHONE.equals(id)&&Rules.polled(source(id)),PHONE.equals(id)||session(id));
  }
- /** Заряжается сейчас. Старый замер об этом ничего не говорит. */
- boolean charging(String id){return p.getBoolean("chg"+id,false)&&!stale(id);}
+ /** Заряжается сейчас. Старый замер и замер до переподключения об этом ничего не говорят. */
+ boolean charging(String id){return p.getBoolean("chg"+id,false)&&!stale(id)&&(PHONE.equals(id)||links.on(id)&&session(id));}
  int color(String id){return stale(id)?Show.GRAY:Rules.color(value(id));}
  String level(String id){return Show.level(value(id),approx(id));}
  String note(String id){return Show.note(link(id),value(id),age(id),approx(id),stale(id),charging(id));}
@@ -95,9 +106,11 @@ class Hub extends BroadcastReceiver {
 
  // Запись результата
  void record(String id,int v,String source){record(id,v,source,false);}
- void record(String id,int v,String source,boolean charging){
+ void record(String id,int v,String source,boolean charging){record(id,v,source,charging,System.currentTimeMillis());}
+ /** now — время самого замера. */
+ private void record(String id,int v,String source,boolean charging,long now){
   if(!visible(id)||v<0||v>100||!Rules.accept(source,source(id),age(id)))return;
-  int old=value(id);long now=System.currentTimeMillis();
+  int old=value(id);
   SharedPreferences.Editor edit=p.edit().putInt("v"+id,v).putLong("t"+id,now).putString("source"+id,source).putBoolean("chg"+id,charging).remove("err"+id).remove("errt"+id).remove("errm"+id);
   if(old!=v){
    String[] rows=(now+","+v+";"+p.getString("log"+id,"")).split(";");
@@ -107,6 +120,7 @@ class Hub extends BroadcastReceiver {
   int threshold=Rules.alarm(warned,old,v);
   if(threshold>0&&!charging&&Monitor.self!=null&&p.getBoolean("alerts",true)){warned=threshold;Monitor.self.warn(id,v);}
   edit.putInt("warn"+id,warned).apply();
+  if(charging)c.getSystemService(android.app.NotificationManager.class).cancel(id,2);
  }
  void fail(String id,String text,boolean manual){p.edit().putString("err"+id,text).putBoolean("errm"+id,manual).putLong("errt"+id,System.currentTimeMillis()).apply();}
  void phone(){Intent i=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));if(i!=null)battery(i);}
@@ -114,20 +128,26 @@ class Hub extends BroadcastReceiver {
   int scale=i.getIntExtra("scale",100),level=i.getIntExtra("level",-1);
   if(scale>0&&level>=0)record(PHONE,100*level/scale,Rules.ANDROID,i.getIntExtra("plugged",0)!=0);
  }
- void changed(){if(ui!=null)ui.run();Widget.refresh(c);if(Monitor.self!=null)Monitor.self.update();}
+ void changed(){
+  if(ui!=null)ui.run();
+  try{Widget.refresh(c);}catch(RuntimeException e){log("widget "+e.getClass().getSimpleName());}
+  if(Monitor.self!=null)Monitor.self.update();
+ }
  void log(String msg){
   String s=p.getString("report","")+android.text.format.DateFormat.format("HH:mm:ss",System.currentTimeMillis())+" "+msg+"\n";
   p.edit().putString("report",s.substring(Math.max(0,s.length()-24000))).apply();
  }
 
  // Подтверждение привязки
- void confirm(String id,boolean mine){
-  Guess g=guesses.remove(id);
-  if(g==null)return;
-  if(mine){p.edit().putString("bind"+id,g.address).apply();record(id,g.level,g.source,g.charging);}
+ void confirm(String id,Guess shown,boolean mine){
+  if(guess(id)!=shown){changed();return;}
+  guesses.remove(id);
+  if(mine){p.edit().putString("bind"+id,shown.address).remove("crowd"+id).apply();record(id,shown.level,shown.source,shown.charging,shown.at);}
   else fail(id,"Показание было чужим. Выключите соседнее устройство и повторите.",true);
   log(mine?"BIND confirmed":"BIND rejected");changed();
  }
+ /** Сутки после того, как рядом были видны два одинаковых устройства сразу. */
+ boolean crowd(String id){return System.currentTimeMillis()-p.getLong("crowd"+id,0)<24*3600000L;}
 
  // Связь
  void remember(BluetoothDevice d){
@@ -151,7 +171,7 @@ class Hub extends BroadcastReceiver {
    BluetoothAdapter a=adapter();
    Set<String> bonded=new HashSet<>();
    for(BluetoothDevice d:a.getBondedDevices()){remember(d);bonded.add(d.getAddress());}
-   devices.keySet().retainAll(bonded);
+   for(String id:new ArrayList<>(devices.keySet()))if(!bonded.contains(id)){devices.remove(id);since.remove(id);guesses.remove(id);polls.unwatch(id);}
    List<String> acl=new ArrayList<>();boolean answered=true;
    for(BluetoothDevice d:devices.values()){
     Object on=system(d,"isConnected");
@@ -159,6 +179,7 @@ class Hub extends BroadcastReceiver {
     else if((Boolean)on&&!own(d.getAddress()))acl.add(d.getAddress());
    }
    for(String id:devices.keySet())if(own(id)&&links.on(id))acl.add(id);
+   if(listed.add("acl"))log("acl="+answered);
    if(answered)links.snapshot(g,Links.ACL,acl);else links.skip(g,Links.ACL);
    List<String> gatt=new ArrayList<>();
    for(BluetoothDevice d:c.getSystemService(BluetoothManager.class).getConnectedDevices(BluetoothProfile.GATT))
@@ -233,10 +254,10 @@ class Hub extends BroadcastReceiver {
    int s=links.state(id);
    if(s==Links.ON){
     if(!since.containsKey(id)){since.put(id,System.currentTimeMillis());h.postDelayed(()->{if(links.on(id)){seed(id);changed();}},1600);}
-    if(pollable(id))polls.watch(id,now+first(id));
+    if(pollable(id))polls.watch(id,now+first(id));else polls.unwatch(id);
    }else if(s==Links.OFF){since.remove(id);polls.unwatch(id);guesses.remove(id);}
   }
-  if(active!=null&&!active.manual&&links.state(active.id)==Links.OFF)active.cancel();
+  if(active!=null&&(!active.manual||active.wasOn)&&links.state(active.id)==Links.OFF)active.cancel();
   changed();pump();
  }
  /** Android мог узнать заряд до запуска приложения. */
@@ -248,6 +269,8 @@ class Hub extends BroadcastReceiver {
  }
  private long first(String id){
   long age=age(id);
+  // Новое подключение: проверяем сразу, но не чаще раза в минуту
+  if(!session(id))return age<Polls.MINUTE?Math.max(1600,Polls.MINUTE-age):1600;
   return Rules.polled(source(id))&&age<Polls.INTERVAL?Polls.INTERVAL-age:1600;
  }
  /** Фоном опрашиваются только модели и сервисы, у которых заряд действительно читается. */
@@ -274,7 +297,7 @@ class Hub extends BroadcastReceiver {
   long now=SystemClock.elapsedRealtime();
   for(String id;(id=polls.next(now,auto()))!=null;){
    BluetoothDevice d=devices.get(id);
-   if(d==null){polls.unwatch(id);continue;}
+   if(d==null||!polls.wasManual&&(links.state(id)==Links.OFF||!pollable(id))){polls.unwatch(id);continue;}
    active=new Probe(this,d,polls.wasManual);active.start();return;
   }
   long wait=auto()?polls.pause(now):-1;
@@ -283,6 +306,7 @@ class Hub extends BroadcastReceiver {
  void finished(Probe probe,boolean ok){
   if(active!=probe)return;
   active=null;polls.done(probe.id,ok,SystemClock.elapsedRealtime());
+  if(!pollable(probe.id))polls.unwatch(probe.id);
   changed();h.removeCallbacks(pump);h.postDelayed(pump,800);
  }
  static UUID uuid(String code){return UUID.fromString("0000"+code+"-0000-1000-8000-00805f9b34fb");}
