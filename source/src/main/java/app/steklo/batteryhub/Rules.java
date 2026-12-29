@@ -28,6 +28,19 @@ class Rules {
   return old.isEmpty()||rank(source)>=rank(old)||oldAge<0||oldAge>=2*Polls.INTERVAL;
  }
 
+ /**
+  * Аксессуар меняет BLE-адрес, и во время поиска виден то старый, то новый. Если прежний сигнал пропал
+  * раньше, чем появился следующий, и молчит не меньше 2 секунд, это одно устройство.
+  * Возвращает номер самого нового сигнала или -1, если устройств действительно несколько.
+  */
+ static int newest(long[] first,long[] last,long now){
+  int best=0;
+  for(int i=1;i<first.length;i++)if(first[i]>first[best])best=i;
+  for(int i=0;i<first.length;i++)if(i!=best&&(last[i]>=first[best]||now-last[i]<2000))return -1;
+  for(int i=0;i<first.length;i++)for(int j=0;j<i;j++)if(first[i]<=last[j]&&first[j]<=last[i])return -1;
+  return best;
+ }
+
  static final int WRITE=0, ASK=1;
  /**
   * Можно ли записать показание, полученное по найденному рядом сигналу.

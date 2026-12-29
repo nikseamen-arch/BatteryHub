@@ -70,6 +70,13 @@ class StateTest {
   eq(Rules.WRITE,Rules.bind(false,true,true,90,m,10));eq(Rules.WRITE,Rules.bind(false,true,false,50,5*m,48));
   eq(Rules.ASK,Rules.bind(false,true,false,50,5*m,90));eq(Rules.WRITE,Rules.bind(false,true,false,50,300*m,90));
  }
+ static void addresses(){
+  eq(1,Rules.newest(new long[]{0,3500},new long[]{3000,6000},6000));
+  eq(-1,Rules.newest(new long[]{0,3500},new long[]{5500,6000},6000));
+  eq(-1,Rules.newest(new long[]{0,5000},new long[]{4900,5900},6000));
+  eq(2,Rules.newest(new long[]{0,1500,3500},new long[]{1000,3000,6000},6000));
+  eq(-1,Rules.newest(new long[]{0,500,3500},new long[]{1000,3000,6000},6000));
+ }
  static void show(){
   long m=60000;
   eq("только что",Show.age(0));eq("2 мин назад",Show.age(2*m+5));eq("3 ч назад",Show.age(200*m));eq("2 дн. назад",Show.age(2*1440*m));
@@ -80,5 +87,5 @@ class StateTest {
   eq("Отключено, замер 12 мин назад",Show.note(Links.OFF,50,12*m,false,true));eq("Замер 5 мин назад, точность 10%",Show.note(Links.ON,70,5*m,true,false));
   eq("Низкий заряд, замер только что",Show.note(Links.ON,18,0,false,false));eq("Заряд пока неизвестен",Show.note(Links.ON,-1,0,false,true));
  }
- public static void main(String[] args){links();polls();rules();show();System.out.println(n+" state checks passed");}
+ public static void main(String[] args){links();polls();rules();addresses();show();System.out.println(n+" state checks passed");}
 }

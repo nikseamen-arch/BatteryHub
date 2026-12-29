@@ -34,7 +34,7 @@ final class P4 {
    if(start+n>a.length)return -1;
    if(id==4&&n==2)detail+=" go5="+(word(a,start)==0x2168||word(a,start)==0x6821);
    if(id==13&&n==1&&cmd==1){
-    int x=a[start]&127;
+    int x=a[start]&127;detail+=" flag="+(a[start]<0?1:0);
     if(x<=100){v=x;detail+=" candidate="+v;}
    }
    start+=n;

@@ -22,6 +22,7 @@ final class Probe extends BluetoothGattCallback {
  private String target="", jblError="";
  private final Map<String,BluetoothDevice> hits=new HashMap<>();
  private final Map<String,Integer> apple=new HashMap<>();
+ private final Map<String,long[]> seen=new HashMap<>();
 
  static int byName(String name){
   String s=name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
@@ -65,9 +66,11 @@ final class Probe extends BluetoothGattCallback {
     if(!Packet.go(r.getServiceData(new ParcelUuid(Hub.uuid("fddf"))))&&!Packet.go(r.getManufacturerSpecificData(87)))return;
    }else{
     int v=Packet.max(r.getManufacturerSpecificData(76));if(v<0)return;
-    apple.put(address,v);
+    if(apple.put(address,v)==null){byte[] b=r.getManufacturerSpecificData(76);hub.log("Apple battery="+Integer.toHexString(b[6]&255)+" status="+Integer.toHexString(b[7]&255));}
    }
    hits.put(address,result.getDevice());
+   long now=SystemClock.elapsedRealtime();
+   seen.computeIfAbsent(address,k->new long[]{now,now})[1]=now;
   });}
  };
  private void stopScan(){try{if(scanner!=null)scanner.stopScan(callback);}catch(Exception ignored){}scanner=null;}
@@ -77,6 +80,7 @@ final class Probe extends BluetoothGattCallback {
   stopScan();hub.log("BLE candidates="+hits.size());
   BluetoothDevice pick=hits.get(id);
   if(pick==null)pick=hits.get(bound());
+  if(pick==null&&hits.size()>1)pick=latest();
   if(pick==null&&hits.size()>1){
    fail(mode==1?"Рядом несколько колонок Go 5, не могу понять, чей это заряд. Выключите вторую и повторите.":"Рядом несколько AirPods Max, не могу понять, чей это заряд. Уберите вторые и повторите.");
    return;
@@ -89,6 +93,14 @@ final class Probe extends BluetoothGattCallback {
    return;
   }
   connect(pick==null?original:pick);
+ }
+ /** Один аксессуар, сменивший адрес во время поиска. */
+ private BluetoothDevice latest(){
+  List<String> ids=new ArrayList<>(hits.keySet());long[] first=new long[ids.size()],last=new long[ids.size()];
+  for(int i=0;i<first.length;i++){long[] t=seen.get(ids.get(i));if(t==null)return null;first[i]=t[0];last[i]=t[1];}
+  int n=Rules.newest(first,last,SystemClock.elapsedRealtime());
+  hub.log("address change="+(n>=0));
+  return n<0?null:hits.get(ids.get(n));
  }
  private void connect(BluetoothDevice d){
   target=d.getAddress();
