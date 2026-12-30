@@ -26,17 +26,23 @@ public class Remote extends Screen {
   super.onStart();if(isFinishing())return;
   hub.log("SCREEN open");
   hub.ui=ui;hub.listen();
-  if(hub.speaker==null||!hub.speaker.id.equals(id)){if(hub.speaker!=null)hub.speaker.close();new Speaker(hub,id).open();}
+  if(hub.speaker==null||!hub.speaker.id.equals(id)){if(hub.speaker!=null)hub.speaker.close();session=new Speaker(hub,id);session.owner=this;session.shown=true;session.open();}
+  else{session=hub.speaker;session.owner=this;session.shown=true;}
   render();
  }
  public void onStop(){
-  boolean record=hub.speaker!=null&&hub.speaker.recording;
-  if(!isChangingConfigurations()&&!record&&hub.speaker!=null)hub.speaker.close();
+  // Чужой сеанс, открытый другим экраном, не трогаем
+  Speaker s=mine();if(s!=null)s.shown=false;
+  // Без службы запись в фоне не живёт
+  if(!isChangingConfigurations()&&s!=null&&(!s.recording||Monitor.self==null))s.close();
   if(hub.ui==ui)hub.ui=null;
   if(!isChangingConfigurations())hub.stop();
   if(hub!=null)hub.log("SCREEN close finishing="+isFinishing()+" rotate="+isChangingConfigurations());
   super.onStop();
  }
+ private Speaker session;
+ /** Сеанс этого экрана или null, если управление уже перешло к другому. */
+ private Speaker mine(){return session!=null&&session==hub.speaker&&session.owner==this?session:null;}
  private static int value(Speaker s,int field){Integer v=s.values.get(field);return v==null?-1:v;}
  private int mode=-1;
  private TextView state,level,eq,undo,record;private final View[] styles=new View[4];private Switch light,boost;private LinearLayout message;private TextView head,body;private Button action;
@@ -49,29 +55,29 @@ public class Remote extends Screen {
   TextView[] t=header(id);state=t[0];level=t[1];
   message=card();head=title(message,"",18);body=text(message,"",15,BODY);gap(body,8);action=(Button)button(message,"",true,()->{});
   LinearLayout box=card();controls.add(box);
-  light=toggle(box,"Подсветка",null,v->hub.speaker.set(P4.LIGHT,v?0x80:0));
+  light=toggle(box,"Подсветка",null,v->mine().set(P4.LIGHT,v?0x80:0));
   for(int i=0;i<4;i+=2){
    LinearLayout pair=group(true);box.addView(pair,new LinearLayout.LayoutParams(-1,-2));gap(pair,i==0?4:8);
    for(int k=i;k<i+2;k++){
     int code=CODES[k];effects[k]=option(NAMES[k],ICONS[k]);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(k>i)lp.leftMargin=dp(8);pair.addView(effects[k],lp);
-    tap(effects[k],()->{if(hub.speaker!=null)hub.speaker.set(P4.EFFECT,code);});
+    tap(effects[k],()->{if(mine()!=null)mine().set(P4.EFFECT,code);});
    }
   }
   LinearLayout play=card();controls.add(play);
-  boost=toggle(play,"Playtime Boost","Дольше играет от батареи",v->hub.speaker.set(P4.BOOST,v?1:0));
+  boost=toggle(play,"Playtime Boost","Дольше играет от батареи",v->mine().set(P4.BOOST,v?1:0));
   LinearLayout e=card();controls.add(e);title(e,"Эквалайзер",18);
   for(int i=0;i<4;i+=2){
    LinearLayout pair=group(true);e.addView(pair,new LinearLayout.LayoutParams(-1,-2));gap(pair,i==0?10:8);
    for(int k=i;k<i+2;k++){
     int code=P4.STYLES[k];styles[k]=option(STYLE_NAMES[k],0);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(k>i)lp.leftMargin=dp(8);pair.addView(styles[k],lp);
-    tap(styles[k],()->{if(hub.speaker!=null)hub.speaker.style(code);});
+    tap(styles[k],()->{if(mine()!=null)mine().style(code);});
    }
   }
   eq=text(e,"",14,SOFT);gap(eq,10);record=button(e,"",false,this::record);
-  undo=button(page,"Вернуть как было",false,()->{if(hub.speaker!=null)hub.speaker.undo();});controls.add(undo);
+  undo=button(page,"Вернуть как было",false,()->{if(mine()!=null)mine().undo();});controls.add(undo);
  }
  void render(){
-  Speaker s=hub.speaker;if(isFinishing()||s==null)return;
+  Speaker s=mine();if(isFinishing()||s==null)return;
   if(state==null)build();
   String now=s.recording+""+s.state+s.note+s.values+s.start+s.styles+hub.level(id)+hub.color(id)+(Monitor.self!=null);
   if(now.equals(drawn))return;
@@ -81,7 +87,7 @@ public class Remote extends Screen {
   int m=s.state==Speaker.FAILED?1:s.state==Speaker.UNKNOWN?2:0;
   if(m!=mode){
    mode=m;message.setVisibility(m==0?View.GONE:View.VISIBLE);for(View v:controls)v.setVisibility(m==0?View.VISIBLE:View.GONE);
-   if(m==1){action.setText("Повторить");tap(action,s::connect);}
+   if(m==1){action.setText("Повторить");tap(action,()->{if(mine()!=null)mine().connect();});}
    if(m==2){body.setText("Настройки меняются только у вашей Go 5. На главном экране ответьте, она ли это.");action.setText("К вопросу");tap(action,this::finish);}
   }
   if(m>0)head.setText(s.note);
@@ -91,17 +97,16 @@ public class Remote extends Screen {
   boolean usable=ready&&!s.recording;light.setEnabled(usable&&on>=0);boost.setEnabled(usable&&extra>=0);
   for(int k=0;k<4;k++){paint(effects[k],on>0&&fx==CODES[k]);effects[k].setEnabled(usable&&on>0);effects[k].setAlpha(on==0?.45f:1);}
   int style=value(s,P4.STYLE),have=0;
-  for(int k=0;k<4;k++){boolean ok=s.canStyle(P4.STYLES[k]);if(Speaker.saved(hub,P4.STYLES[k])!=null)have++;paint(styles[k],style==P4.STYLES[k]);styles[k].setEnabled(ready&&ok&&!s.recording);styles[k].setAlpha(ok||style==P4.STYLES[k]?1:.45f);}
+  for(int k=0;k<4;k++){boolean ok=s.canStyle(P4.STYLES[k]);if(Speaker.saved(hub,id,P4.STYLES[k])!=null)have++;paint(styles[k],style==P4.STYLES[k]);styles[k].setEnabled(ready&&ok&&!s.recording);styles[k].setAlpha(ok||style==P4.STYLES[k]?1:.45f);}
   eq.setVisibility(have==4&&!s.recording?View.GONE:View.VISIBLE);
   eq.setText(s.recording?ready?"Записано "+s.styles.size()+" из 4. Вернитесь в приложение JBL и нажмите Vocal, Energetic, Chill, Signature с паузой 10 секунд. Счётчик виден и в шторке.":"Подождите несколько секунд…":"Приложению нужно один раз запомнить стили вашей колонки. Записано "+have+" из 4. Сначала откройте страницу Go 5 в приложении JBL, вернитесь сюда и нажмите «Записать стили».");
   record.setText(s.recording?"Закончить запись":have==4?"Записать стили заново":"Записать стили");record.setEnabled(ready||s.recording);
   undo.setEnabled(usable&&s.changed());undo.setAlpha(undo.isEnabled()?1:.5f);
  }
  private void record(){
-  Speaker s=hub.speaker;if(s==null)return;
+  Speaker s=mine();if(s==null)return;
   if(!s.recording&&Monitor.self==null)try{startForegroundService(new android.content.Intent(this,Monitor.class));}catch(IllegalStateException|SecurityException e){hub.log("FGS "+e.getClass().getSimpleName());}
   s.record(!s.recording);
-  if(!s.recording&&!hub.p.getBoolean("monitor",false))stopService(new android.content.Intent(this,Monitor.class));
   drawn="";hub.changed();
  }
  private interface Change{void to(boolean on);}
@@ -113,7 +118,7 @@ public class Remote extends Screen {
   // Свайп по переключателю у края экрана не должен срабатывать как жест «Назад»
   s.addOnLayoutChangeListener((v,a,b,d,e,f,g,h,i)->v.setSystemGestureExclusionRects(java.util.List.of(new android.graphics.Rect(0,0,v.getWidth()+dp(40),v.getHeight()))));
   // Новое положение остаётся, только если колонка его подтвердила
-  s.setOnCheckedChangeListener((b,v)->{if(filling||hub.speaker==null)return;c.to(v);drawn="";render();});
+  s.setOnCheckedChangeListener((b,v)->{if(filling||mine()==null)return;c.to(v);drawn="";render();});
   row.addView(s);return s;
  }
 }

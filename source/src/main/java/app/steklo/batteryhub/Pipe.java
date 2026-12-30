@@ -22,7 +22,10 @@ class Pipe {
  boolean keep;volatile boolean settled;
  private static boolean listed;
  private final java.util.concurrent.ExecutorService out=java.util.concurrent.Executors.newSingleThreadExecutor();
- void send(byte[] b){try{out.execute(()->{try{Link l=link;if(l!=null&&!done){OutputStream o=l.out();o.write(b);o.flush();}}catch(Exception e){if(!done)log.accept("AAP write "+e.getClass().getSimpleName());}});}catch(java.util.concurrent.RejectedExecutionException ignored){}}
+ /** Команда уходит только в тот канал, который был открыт в момент нажатия. */
+ void send(byte[] b){Link l=link;if(l==null)return;try{out.execute(()->{try{if(l==link&&!done)write(l,b);}catch(Exception e){if(!done)log.accept("AAP write "+e.getClass().getSimpleName());}});}catch(java.util.concurrent.RejectedExecutionException ignored){}}
+ /** Пишут два потока, сообщения не должны перемешаться. */
+ private static void write(Link l,byte[] b)throws IOException{synchronized(l){OutputStream o=l.out();o.write(b);o.flush();}}
  Pipe(Consumer<String> log,Consumer<byte[]> packet,Runnable closed){this.log=log;this.packet=packet;this.closed=closed;}
 
  /** Заход: одно приветствие и терпеливое ожидание. Второе приветствие в том же канале наушники отвергают с кодом 85. */
@@ -50,8 +53,8 @@ class Pipe {
    for(int n;!done&&(n=in.read(b))>=0;)if(n>0){byte[] x=java.util.Arrays.copyOf(b,n);heard(x);packet.accept(x);}
    if(!done)log.accept("AAP closed by headphones");
   }catch(Throwable e){
-   // Сообщение ошибки может содержать адрес устройства
-   if(!done)log.accept("AAP "+e.getClass().getSimpleName()+" "+String.valueOf(e.getMessage()).replaceAll("(?i)([0-9a-fx*]{2}:){2,}[0-9a-fx*]{2}","…"));
+   // Текст ошибки не пишем: в нём может быть имя или адрес устройства
+   if(!done)log.accept("AAP "+e.getClass().getSimpleName());
   }
   close();
   synchronized(this){boolean good=answered&&!refused;answered=true;notifyAll();return good;}
@@ -72,10 +75,10 @@ class Pipe {
  }
  private void talk(Link l,int patience){
   try{
-   OutputStream o=l.out();o.write(Aap.HELLO);o.flush();
+   write(l,Aap.HELLO);
    if(!waitAnswer(patience)){if(!done&&l==link){log.accept("AAP no welcome");l.close();}return;}
-   o.write(Aap.ABILITIES);o.flush();rest(300);
-   for(int i=0;!done&&(i==0||!settled)&&l==link&&i<3;i++){o.write(Aap.LISTEN);o.flush();log.accept("AAP asked");rest(2500);}
+   write(l,Aap.ABILITIES);rest(300);
+   for(int i=0;!done&&(i==0||!settled)&&l==link&&i<3;i++){write(l,Aap.LISTEN);log.accept("AAP asked");rest(2500);}
    // Дальше ждать нечего
    if(!done&&l==link&&!(keep&&settled))l.close();
   }catch(Exception e){if(!done)log.accept("AAP write "+e.getClass().getSimpleName());}

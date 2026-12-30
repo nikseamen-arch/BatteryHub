@@ -83,6 +83,8 @@ public class Widget extends AppWidgetProvider {
  private static final int[] PART_ICONS={R.drawable.ic_bud_left,R.drawable.ic_bud_right,R.drawable.ic_case};
  private static Item whole(Hub hub,String id){return new Item(hub.value(id),hub.level(id),hub.name(id),hub.clock(id),hub.icon(id),hub.stale(id),hub.charging(id));}
  static List<Item> items(Hub hub,boolean list,float w,float h){return items(hub,Plan.slots(list,w,h));}
+ /** Нарисовать заново, даже если данные те же. */
+ static void forget(int id){drawn.remove(id);}
  static void refresh(Context c){
   Map<Integer,Integer> all=placed(c);
   if(all.isEmpty())return;
@@ -97,20 +99,24 @@ public class Widget extends AppWidgetProvider {
    // Общий объём картинок ограничен системой, поэтому на много размеров масштаб чуть меньше
    float area=0;for(SizeF s:sizes)area+=s.getWidth()*s.getHeight();
    float scale=Math.min(c.getResources().getDisplayMetrics().density,(float)Math.sqrt(2400000/Math.max(1,area)));
-   Map<SizeF,RemoteViews> views=new LinkedHashMap<>();
-   for(SizeF s:sizes){
-    if(views.size()==16)break;
-    RemoteViews rv=new RemoteViews(c.getPackageName(),R.layout.widget);
-    List<Item> items=items(hub,list,s.getWidth(),s.getHeight());StringBuilder spoken=new StringBuilder("Battery Hub");
-    for(Item i:items)spoken.append(". ").append(i.name).append(' ').append(i.level).append(i.charging?", заряжается":"").append(i.stale?", старый замер":"");
-    rv.setImageViewBitmap(R.id.image,draw(c,items,list,s.getWidth(),s.getHeight(),scale,alpha,black));
-    rv.setContentDescription(R.id.image,spoken);
-    rv.setOnClickPendingIntent(R.id.image,PendingIntent.getActivity(c,0,new Intent(c,Main.class),PendingIntent.FLAG_IMMUTABLE));
-    views.put(s,rv);
-   }
-   m.updateAppWidget(id,views.size()==1?views.values().iterator().next():new RemoteViews(views));
-   drawn.put(id,key);
+   // Отказ одного виджета не должен оставлять без обновления остальные
+   for(float k:new float[]{1,.6f})try{send(c,m,hub,id,list,sizes,scale*k,alpha,black);drawn.put(id,key);break;}
+   catch(RuntimeException e){hub.log("widget "+e.getClass().getSimpleName()+" scale="+k);}
   });
+ }
+ private static void send(Context c,AppWidgetManager m,Hub hub,int id,boolean list,List<SizeF> sizes,float scale,int alpha,boolean black){
+  Map<SizeF,RemoteViews> views=new LinkedHashMap<>();
+  for(SizeF s:sizes){
+   if(views.size()==16)break;
+   RemoteViews rv=new RemoteViews(c.getPackageName(),R.layout.widget);
+   List<Item> items=items(hub,list,s.getWidth(),s.getHeight());StringBuilder spoken=new StringBuilder("Battery Hub");
+   for(Item i:items)spoken.append(". ").append(i.name).append(' ').append(i.level).append(i.charging?", заряжается":"").append(i.stale?", старый замер":"");
+   rv.setImageViewBitmap(R.id.image,draw(c,items,list,s.getWidth(),s.getHeight(),scale,alpha,black));
+   rv.setContentDescription(R.id.image,spoken);
+   rv.setOnClickPendingIntent(R.id.image,PendingIntent.getActivity(c,0,new Intent(c,Main.class),PendingIntent.FLAG_IMMUTABLE));
+   views.put(s,rv);
+  }
+  m.updateAppWidget(id,views.size()==1?views.values().iterator().next():new RemoteViews(views));
  }
 
  // Рисование. Все размеры в dp, холст заранее увеличен

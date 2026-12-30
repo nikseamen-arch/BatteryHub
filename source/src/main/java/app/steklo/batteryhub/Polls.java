@@ -13,6 +13,8 @@ final class Polls {
  static long delay(int failures){return STEPS[Math.min(Math.max(0,failures),STEPS.length-1)]*MINUTE;}
  void watch(String id,long at){due.putIfAbsent(id,at);}
  void unwatch(String id){due.remove(id);fails.remove(id);}
+ /** Устройство отключилось: ждать его очереди больше незачем. */
+ void forget(String id){unwatch(id);manual.remove(id);}
  void ask(String id){manual.add(id);fails.remove(id);}
  boolean asked(String id){return manual.contains(id);}
  /** Следующее устройство или null. Самый давний срок обслуживается первым. */

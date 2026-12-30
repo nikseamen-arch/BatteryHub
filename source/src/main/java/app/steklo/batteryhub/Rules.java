@@ -55,4 +55,13 @@ class Rules {
   double room=15+age/3600000d*(v>old?40:25);
   return Math.abs(old-v)>room?ASK:WRITE;
  }
+ /**
+  * То же для управления. Процент не доказывает, что колонка та самая, поэтому с незнакомого адреса нужен близкий и недавний замер:
+  * не старше 3 часов и расхождение не больше 5 пунктов плюс 10 в час. Иначе спрашиваем владельца.
+  */
+ static int control(boolean same,boolean confirmed,boolean known,boolean crowd,int old,long age,int v){
+  if(same||confirmed&&known)return WRITE;
+  if(!confirmed||crowd||old<0||age<0||age>3*3600000L)return ASK;
+  return Math.abs(old-v)>5+age/360000d?ASK:WRITE;
+ }
 }

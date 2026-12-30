@@ -24,6 +24,8 @@ final class Aap {
  int level=-1;
  boolean charging;
  String detail="";
+ /** Последнее сообщение действительно было о заряде. Остальные поля после других сообщений хранят прошлое. */
+ boolean battery;
  /** Ответ на приветствие: 0 принято, иначе код отказа, -1 это не такой ответ. */
  static int greeting(byte[] a){return a.length>=6&&a[0]==1&&a[1]==0&&a[2]==4&&a[3]==0?(a[4]&255)+256*(a[5]&255):-1;}
  static int code(byte[] a){return a.length>=6&&a[0]==4&&a[1]==0&&a[2]==4&&a[3]==0?(a[4]&255)+256*(a[5]&255):-1;}
@@ -32,10 +34,10 @@ final class Aap {
  final boolean[] plugged=new boolean[3];
  /** Пакет заряда 04. true, если известен заряд самих наушников: у раздельных берётся меньший. */
  boolean accept(byte[] a){
-  int code=code(a);detail="bytes="+a.length+" code="+(code<0?"?":Integer.toHexString(code));
+  battery=false;int code=code(a);detail="bytes="+a.length+" code="+(code<0?"?":Integer.toHexString(code));
   if(code!=4||a.length<7)return false;
   int n=a[6]&255;if(n<1||a.length<7+5*n)return false;
-  java.util.Arrays.fill(parts,-1);java.util.Arrays.fill(plugged,false);boolean found=false;
+  battery=true;java.util.Arrays.fill(parts,-1);java.util.Arrays.fill(plugged,false);boolean found=false;
   for(int i=0;i<n;i++){
    int at=7+5*i,part=a[at]&255,v=a[at+2]&255,status=a[at+3]&255;
    detail+=" part="+part+" level="+v+" status="+status;

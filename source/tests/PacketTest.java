@@ -57,6 +57,10 @@ class PacketTest {
   for(int[] bad:new int[][]{{Aap.MODE,0},{Aap.MODE,5},{Aap.CROWN,3},{0x34,0}})try{Aap.set(bad[0],bad[1]);throw new AssertionError("allowed");}catch(IllegalArgumentException e){n++;}
   check(2,Aap.control(b(4,0,4,0,9,0,0x0d,2,0,0,0))[1]);check(1,Aap.control(b(4,0,4,0,9,0,0x0d))==null&&Aap.control(b(4,0,4,0,4,0,0x0d,2))==null?1:0);
   check(0x1d,Aap.code(b(4,0,4,0,0x1d,0,1)));
+  // Сообщение не о заряде не выдаёт прошлые части за новые
+  Aap last=new Aap();check(1,last.accept(b(4,0,4,0,4,0,1,1,1,84,2,1))&&last.battery?1:0);check(0,last.accept(b(4,0,4,0,9,0,0x0d,2,0,0,0))||last.battery?1:0);
+  // Ответ на запись с чужим номером не засчитывается
+  check(0,P4.written(b(0,221,2,0,1,0,2,0,0,0)));check(-1,P4.written(b(0,221,2,0,2,0,2,0,0,0)));check(-1,P4.written(b(0,221,2,0,1,1,2,0,0,0)));
   System.out.println(n+" packet checks passed");
  }
 }

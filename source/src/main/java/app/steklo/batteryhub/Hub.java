@@ -62,7 +62,8 @@ class Hub extends BroadcastReceiver {
  String name(String id){return p.getString("alias"+id,p.getString("name"+id,id.equals(PHONE)?Build.MODEL:"Bluetooth"));}
  int value(String id){return p.getInt("v"+id,-1);}
  long measured(String id){return p.getLong("t"+id,0);}
- long age(String id){return Math.max(0,System.currentTimeMillis()-measured(id));}
+ /** Часы могли перевести назад: замер из будущего не свежий. */
+ long age(String id){return Math.abs(System.currentTimeMillis()-measured(id));}
  String source(String id){return p.getString("source"+id,"");}
  boolean visible(String id){return !PHONE.equals(id)||p.getBoolean("showPhone",false);}
  /** Последняя ошибка, если после неё не было успешного замера. Неудача фонового запроса не заслоняет свежий замер. */
@@ -119,9 +120,9 @@ class Hub extends BroadcastReceiver {
  /** Запоминает части из ответа. Часть, которой в ответе нет, сохраняет прежнее значение и время. */
  void parts(String id,Aap a){
   if(a.parts[0]<0&&a.parts[1]<0&&a.parts[2]<0)return;
-  long[][] old=parts(id);StringBuilder b=new StringBuilder();
+  long[][] old=parts(id);StringBuilder b=new StringBuilder();long now=System.currentTimeMillis();
   for(int i=0;i<3;i++){
-   if(a.parts[i]>=0)b.append(a.parts[i]).append(',').append(a.plugged[i]?1:0).append(',').append(System.currentTimeMillis());
+   if(a.parts[i]>=0)b.append(a.parts[i]).append(',').append(a.plugged[i]?1:0).append(',').append(now);
    else b.append(old==null?"-1,0,0":old[i][0]+",0,"+old[i][2]);
    b.append(';');
   }
@@ -134,7 +135,11 @@ class Hub extends BroadcastReceiver {
   catch(RuntimeException e){return null;}
  }
  /** Часть не попала в последний замер или устарел весь замер. */
- boolean old(String id,long[] part){return part[0]<0||stale(id)||part[2]<measured(id)-2000;}
+ boolean old(String id,long[] part){
+  if(part[0]<0||stale(id)||part[2]<measured(id)-2000)return true;
+  long[][] a=parts(id);if(a!=null)for(long[] x:a)if(x[2]>part[2])return true;
+  return false;
+ }
  /** Заряд одной строкой для шторки. */
  String split(String id){
   long[][] a=parts(id);if(a==null)return level(id);
@@ -172,6 +177,15 @@ class Hub extends BroadcastReceiver {
   try{Widget.refresh(c);}catch(RuntimeException e){log("widget "+e.getClass().getSimpleName());}
   try{Lock.refresh(c);}catch(RuntimeException e){log("lock "+e.getClass().getSimpleName());}
   if(Monitor.self!=null)Monitor.self.update();
+  fade();
+ }
+ private final Runnable faded=this::changed;
+ /** Замер стареет и без событий: виджет и шторку надо перерисовать в тот момент, когда он перестал быть свежим. */
+ private void fade(){
+  h.removeCallbacks(faded);if(ui==null&&Monitor.self==null)return;
+  long wait=Long.MAX_VALUE;
+  for(String id:present())if(Rules.polled(source(id))&&!stale(id))wait=Math.min(wait,2*Polls.INTERVAL-age(id));
+  if(wait<Long.MAX_VALUE)h.postDelayed(faded,Math.max(1000,wait+500));
  }
  void log(String msg){
   String s=p.getString("report","")+android.text.format.DateFormat.format("HH:mm:ss",System.currentTimeMillis())+" "+msg+"\n";
@@ -211,7 +225,7 @@ class Hub extends BroadcastReceiver {
    BluetoothAdapter a=adapter();
    Set<String> bonded=new HashSet<>();
    for(BluetoothDevice d:a.getBondedDevices()){remember(d);bonded.add(d.getAddress());}
-   for(String id:new ArrayList<>(devices.keySet()))if(!bonded.contains(id)){devices.remove(id);since.remove(id);guesses.remove(id);polls.unwatch(id);}
+   for(String id:new ArrayList<>(devices.keySet()))if(!bonded.contains(id)){devices.remove(id);since.remove(id);guesses.remove(id);polls.forget(id);}
    List<String> acl=new ArrayList<>();boolean answered=true;
    for(BluetoothDevice d:devices.values()){
     Object on=system(d,"isConnected");
@@ -262,7 +276,7 @@ class Hub extends BroadcastReceiver {
   if(ui!=null||Monitor.self!=null||!registered)return;
   c.unregisterReceiver(this);registered=false;
   if(active!=null)active.cancel();
-  h.removeCallbacks(pump);polls.clear();links.unsure();since.clear();
+  h.removeCallbacks(pump);h.removeCallbacks(faded);polls.clear();links.unsure();since.clear();
  }
  /** Адрес нашей служебной GATT-сессии: её события не означают подключение аксессуара. */
  void owns(String address,boolean open){own=address;ownUntil=open?Long.MAX_VALUE:SystemClock.elapsedRealtime()+3000;}
@@ -279,7 +293,9 @@ class Hub extends BroadcastReceiver {
   boolean le=i.getIntExtra(EXTRA_TRANSPORT,0)==TRANSPORT_LE;
   if(ACTION_ACL_CONNECTED.equals(a)){if(!le||!own(id))links.up(id,le);}
   else if(ACTION_ACL_DISCONNECTED.equals(a)){
-   if(links.down(id,le)&&!own(id)){scan();return;}
+   // Закрылся наш служебный канал: само подключение перепроверяем, когда его метка погаснет
+   if(le&&own(id)){h.postDelayed(()->{if(registered)scan();},3500);return;}
+   if(links.down(id,le)){scan();return;}
   }else if(LEVEL.equals(a)){
    int v=i.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL",-1);
    if(v>=0&&v<=100){record(id,v,Rules.ANDROID);if(!links.on(id)){scan();return;}}
@@ -297,9 +313,11 @@ class Hub extends BroadcastReceiver {
    if(s==Links.ON){
     if(!since.containsKey(id)){since.put(id,System.currentTimeMillis());h.postDelayed(()->{if(links.on(id)){seed(id);changed();}},1600);}
     if(pollable(id))polls.watch(id,now+first(id));else polls.unwatch(id);
-   }else if(s==Links.OFF){since.remove(id);polls.unwatch(id);guesses.remove(id);}
+   }else if(s==Links.OFF){if(since.remove(id)!=null)polls.forget(id);else polls.unwatch(id);guesses.remove(id);}
   }
   if(active!=null&&(!active.manual||active.wasOn)&&links.state(active.id)==Links.OFF)active.cancel();
+  if(speaker!=null&&links.state(speaker.id)==Links.OFF)speaker.lost();
+  if(phones!=null&&links.state(phones.id)==Links.OFF)phones.lost();
   changed();pump();
  }
  /** Android мог узнать заряд до запуска приложения. */

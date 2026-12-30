@@ -42,7 +42,7 @@ final class P4 {
   return m;
  }
  /** Статус ответа на запись: 0 принято, -1 это не такой ответ. */
- static int written(byte[] a){return a.length==10&&header(a)&&word(a,2)==2&&word(a,6)==2?word(a,8):-1;}
+ static int written(byte[] a){return a.length==10&&header(a)&&word(a,2)==2&&a[4]==1&&a[5]==0&&word(a,6)==2?word(a,8):-1;}
  static int word(byte[] a,int i){return (a[i]&255)+256*(a[i+1]&255);}
  static boolean header(byte[] a){return a.length>=2&&word(a,0)==0xdd00;}
  String detail;

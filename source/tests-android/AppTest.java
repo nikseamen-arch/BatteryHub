@@ -225,7 +225,7 @@ public class AppTest {
   hub.p.edit().putBoolean("remote",true).putString("bind"+GO,bind).commit();box.put(0x0d00,0x80);box.put(0x0d40,0x89);box.put(0x2006,0);box.put(0x0e01,0x80);
   Remote r=Robolectric.buildActivity(Remote.class,new Intent().putExtra("id",GO)).setup().get();
   try{java.lang.reflect.Field f=Speaker.class.getDeclaredField("hits");f.setAccessible(true);((Map)f.get(hub.speaker)).put("11:00:00:00:00:01",a.getRemoteDevice("11:00:00:00:00:01"));}catch(Exception e){throw new RuntimeException(e);}
-  idle(2600);List<BluetoothGatt> gs=shadowOf(a.getRemoteDevice("11:00:00:00:00:01")).getBluetoothGatts();sg=gs.get(gs.size()-1);
+  idle(bind.equals("11:00:00:00:00:01")?2600:6600);List<BluetoothGatt> gs=shadowOf(a.getRemoteDevice("11:00:00:00:00:01")).getBluetoothGatts();sg=gs.get(gs.size()-1);
   BluetoothGattService v=new BluetoothGattService(Probe.jbl(0),0);BluetoothGattCharacteristic rx=rx(),tx=new BluetoothGattCharacteristic(Probe.jbl(2),12,16);rx.addDescriptor(new BluetoothGattDescriptor(Hub.uuid("2902"),17));v.addCharacteristic(rx);v.addCharacteristic(tx);
   shadowOf(sg).addDiscoverableService(v);shadowOf(sg).notifyConnection("11:00:00:00:00:01");live(4000);return r;
  }
@@ -254,13 +254,55 @@ public class AppTest {
   for(int k:new int[]{0x02,0x82}){box.put(0x0e01,k);note(k);live(2000);}
   // Уведомления нет: стиль замечен чтением, данные получены запросом
   for(int k:new int[]{0x85,0x80}){box.put(0x0e01,k);live(7000);}
-  assertEquals(4,s.styles.size());for(int k:P4.STYLES)assertTrue(Arrays.equals(eqOf(k),Speaker.saved(hub,k)));
+  assertEquals(4,s.styles.size());for(int k:P4.STYLES)assertTrue(Arrays.equals(eqOf(k),Speaker.saved(hub,GO,k)));
   String n=shadowOf(shadowOf(app.getSystemService(NotificationManager.class)).getNotification(1)).getContentText().toString();assertTrue(n,n.contains("4 из 4"));
   r.onStart();r.render();press(r.page,"Закончить запись");for(int i=0;i<80;i++){idle(100);feed();answer();}assertEquals(Speaker.READY,s.state);shot(r,"eq1");press(r.page,"Vocal");live(2500);assertEquals(2,(int)box.get(0x0e01));assertEquals(1,sets);assertEquals("Колонка приняла",s.note);assertTrue(s.changed());
   press(r.page,"Вернуть как было");live(3000);assertEquals(0x80,(int)box.get(0x0e01));assertFalse(s.changed());m.destroy();
  }
  @Test @Config(shadows=AppTest.Gatt.class) public void controlOnlyConfirmed(){
   Remote r=control("");assertEquals(Speaker.UNKNOWN,hub.speaker.state);assertEquals(0,sets);assertNotNull(hub.guess(GO));hub.speaker.set(P4.LIGHT,0);live(1000);assertEquals(0,sets);
+ }
+ /** Подтверждена другая колонка, рядом слышен незнакомый адрес: ничего не отправляем. */
+ @Test @Config(shadows=AppTest.Gatt.class) public void strangerIsNotControlled(){
+  dev(GO,"JBL Go 5");open();hub.record(GO,88,Rules.JBL);Remote r=control("11:00:00:00:00:99");
+  assertEquals(Speaker.UNKNOWN,hub.speaker.state);assertNotNull(hub.guess(GO));hub.speaker.set(P4.LIGHT,0);hub.speaker.style(0x82);live(1000);assertEquals(0,sets);
+ }
+ /** Управление перешло к другому экрану: кнопки старого ничего не отправляют, и закрытие старого не рвёт новый сеанс. */
+ @Test @Config(shadows=AppTest.Gatt.class) public void staleScreen(){
+  Remote old=control("11:00:00:00:00:01");Speaker s=hub.speaker;View light=find(old.page,"Заморозка");assertNotNull(light);
+  Remote next=Robolectric.buildActivity(Remote.class,new Intent().putExtra("id",GO)).setup().get();assertSame(s,hub.speaker);
+  View t=light;while(!t.isClickable())t=(View)t.getParent();t.performClick();live(1500);assertEquals(0,sets);
+  old.onStop();assertSame(s,hub.speaker);press(next.page,"Заморозка");live(1500);assertEquals(1,sets);
+ }
+ /** Управление выключили или колонка отключилась между нажатием и отправкой. */
+ @Test @Config(shadows=AppTest.Gatt.class) public void lastCheckBeforeWrite(){
+  control("11:00:00:00:00:01");Speaker s=hub.speaker;hub.p.edit().putBoolean("remote",false).commit();s.set(P4.LIGHT,0);live(500);assertEquals(0,sets);
+ }
+ @Test @Config(shadows=AppTest.Gatt.class) public void controlEndsWithLink(){
+  control("11:00:00:00:00:01");Speaker s=hub.speaker;BluetoothDevice d=a.getRemoteDevice(GO);shadowOf(d).setConnected(false);acl(d,false,1);idle(200);
+  assertEquals(Speaker.FAILED,s.state);s.set(P4.LIGHT,0);live(500);assertEquals(0,sets);
+ }
+ /** Без службы запись не остаётся в фоне, а забытая заканчивается сама. */
+ @Test @Config(shadows=AppTest.Gatt.class) public void recordingEnds(){
+  Remote r=control("11:00:00:00:00:01");Speaker s=hub.speaker;assertNull(Monitor.self);s.record(true);r.onStop();assertNull(hub.speaker);
+  r.onStart();idle(100);s=hub.speaker;assertNotNull(s);s.record(true);assertTrue(s.recording);for(int i=0;i<160&&s.recording;i++){idle(6000);feed();answer();}assertFalse(s.recording);
+ }
+ /** Стили одной колонки не отправляются другой. Старая запись без указания колонки годится, пока Go 5 одна. */
+ @Test public void stylesBelongToSpeaker(){
+  BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);open();StringBuilder x=new StringBuilder();for(byte b:eqOf(0x82))x.append(String.format("%02x",b));
+  hub.p.edit().putString("eq130",x.toString()).commit();assertNotNull(Speaker.saved(hub,GO,0x82));
+  hub.remember(dev("22:00:00:00:00:02","JBL Go 5"));assertNull(Speaker.saved(hub,GO,0x82));
+  hub.p.edit().putString("eq"+GO+":130",x.toString()).commit();assertNotNull(Speaker.saved(hub,GO,0x82));assertNull(Speaker.saved(hub,"22:00:00:00:00:02",0x82));
+ }
+ /** Часть пропала сразу после прошлого ответа: её процент старый, хотя прошло меньше двух секунд. */
+ @Test public void missingPartIsOld(){
+  BluetoothDevice d=dev(MAX,"AirPods Pro");bond(d);shadowOf(d).setConnected(true);open();idle(1000);
+  long now=System.currentTimeMillis();hub.record(MAX,80,Rules.AIRPODS);hub.p.edit().putString("parts"+MAX,"80,0,"+now+";82,0,"+now+";60,0,"+(now-100)+";").commit();
+  long[][] p=hub.parts(MAX);assertFalse(hub.old(MAX,p[0]));assertFalse(hub.old(MAX,p[1]));assertTrue(hub.old(MAX,p[2]));
+ }
+ @Test public void disconnectedIsNotAskedLater(){
+  BluetoothDevice go=dev(GO,"JBL Go 5"),w=dev(SONY,"WH");bond(go,w);shadowOf(go).setConnected(true);shadowOf(w).setConnected(true);open();idle(3000);if(hub.active!=null)hub.active.cancel();
+  hub.ask(GO);hub.ask(SONY);assertTrue(hub.polls.asked(SONY));shadowOf(w).setConnected(false);acl(w,false,1);assertFalse(hub.polls.asked(SONY));
  }
  @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void controlEntry(){
   Main m=fill().get();assertNull(m.page.findViewWithTag("open"));View c=card(m,"JBL Go 5");assertFalse(c.isClickable()&&c.hasOnClickListeners());

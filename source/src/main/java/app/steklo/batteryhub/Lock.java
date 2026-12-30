@@ -24,9 +24,10 @@ public class Lock extends AppWidgetProvider {
  private static final Map<String,String> sent=new HashMap<>();
 
  static final class Item{
-  final int v,icon;final String name;final boolean old,charging;
-  Item(int v,int icon,String name,boolean old,boolean charging){this.v=v;this.icon=icon;this.name=name;this.old=old;this.charging=charging;}
-  public String toString(){return v+","+icon+","+name+","+old+","+charging;}
+  final int v,icon;final String name,level;final boolean old,charging;
+  Item(int v,int icon,String name,boolean old,boolean charging){this(v,v+"%",icon,name,old,charging);}
+  Item(int v,String level,int icon,String name,boolean old,boolean charging){this.v=v;this.level=level;this.icon=icon;this.name=name;this.old=old;this.charging=charging;}
+  public String toString(){return level+","+icon+","+name+","+old+","+charging;}
  }
 
  public void onUpdate(Context c,AppWidgetManager m,int[] ids){sent.clear();Hub.get(c).scan();}
@@ -58,7 +59,7 @@ public class Lock extends AppWidgetProvider {
   return l;
  }
 
- private static Item whole(Hub hub,String id){return new Item(hub.value(id),hub.icon(id),hub.name(id),hub.stale(id),hub.charging(id));}
+ private static Item whole(Hub hub,String id){return new Item(hub.value(id),hub.level(id),hub.icon(id),hub.name(id),hub.stale(id),hub.charging(id));}
 
  static void refresh(Context c){
   AppWidgetManager m=AppWidgetManager.getInstance(c);boolean phone=false;
@@ -92,8 +93,8 @@ public class Lock extends AppWidgetProvider {
    Hub hub=Hub.get(c);
    if(Monitor.self!=null){hub.phone();hub.changed();return;}
    // Процесс мог быть только что создан и не знать о подключениях, поэтому полная сверка
-   PendingResult wait=goAsync();hub.scan();
-   hub.h.postDelayed(()->{if(wait!=null)wait.finish();},4500);
+   PendingResult wait=goAsync();
+   hub.h.postDelayed(()->{if(wait!=null)wait.finish();},4500);hub.scan();
   }
  }
 
@@ -106,7 +107,7 @@ public class Lock extends AppWidgetProvider {
    Item it=items.get(i);int color=it.old?OLD:WHITE;
    rv.setViewVisibility(CELL[i],View.VISIBLE);
    rv.setImageViewBitmap(ARC[i],arc(c,it,color));
-   rv.setTextViewText(TEXT[i],it.v+"%");rv.setTextColor(TEXT[i],color);
+   rv.setTextViewText(TEXT[i],it.level);rv.setTextColor(TEXT[i],color);
    if(spoken.length()>0)spoken.append(". ");
    spoken.append(it.name).append(' ').append(it.v).append('%').append(it.charging?", заряжается":"").append(it.old?", старый замер":"");
   }

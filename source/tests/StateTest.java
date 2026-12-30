@@ -125,5 +125,14 @@ class StateTest {
   eq("[[0, 0], [2, 0]]",java.util.Arrays.deepToString(Plan.lock(new boolean[]{true,false,true,true},new boolean[4])));
   for(int[][] q:share)eq(java.util.Arrays.toString(q[2]),java.util.Arrays.toString(Plan.share(q[0][0],q[1])));
  }
- public static void main(String[] args){links();polls();rules();addresses();show();plans();shares();System.out.println(n+" state checks passed");}
+ /** Управление строже показа процента. */
+ private static void control(){
+  long m=60000;
+  eq(Rules.WRITE,Rules.control(true,false,false,true,-1,-1,50));eq(Rules.WRITE,Rules.control(false,true,true,true,-1,-1,50));
+  eq(Rules.ASK,Rules.control(false,false,false,false,70,m,70));eq(Rules.ASK,Rules.control(false,true,false,true,70,m,70));
+  eq(Rules.ASK,Rules.control(false,true,false,false,-1,m,70));eq(Rules.ASK,Rules.control(false,true,false,false,70,4*60*m,70));
+  eq(Rules.WRITE,Rules.control(false,true,false,false,70,m,69));eq(Rules.ASK,Rules.control(false,true,false,false,70,m,60));eq(Rules.WRITE,Rules.bind(false,true,false,false,70,m,60));
+  Polls p=new Polls();p.ask("a");p.watch("a",0);p.forget("a");eq(true,p.next(1,true)==null);
+ }
+ public static void main(String[] args){control();links();polls();rules();addresses();show();plans();shares();System.out.println(n+" state checks passed");}
 }

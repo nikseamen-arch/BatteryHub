@@ -2,7 +2,7 @@ package app.steklo.batteryhub;
 import android.app.*;
 import android.content.*;
 
-/** Служба наблюдения: общее уведомление и предупреждения. Запускается только пользователем. */
+/** Служба наблюдения: общее уведомление и предупреждения. Включает её владелец, после паузы возвращает Wake. */
 public class Monitor extends Service {
  static Monitor self;
  Hub hub;
@@ -52,7 +52,9 @@ public class Monitor extends Service {
   nm.createNotificationChannel(new NotificationChannel("low","Низкий заряд",3));
   try{startForeground(1,summary());}
   catch(RuntimeException e){hub.log("service "+e.getClass().getSimpleName());stopSelf();return START_NOT_STICKY;}
-  self=this;hub.listen();hub.scan();watch();return START_NOT_STICKY;
+  self=this;hub.listen();hub.scan();watch();
+  // Если Android выгрузит процесс, пусть попробует вернуть службу
+  return hub.p.getBoolean("monitor",false)?START_STICKY:START_NOT_STICKY;
  }
- public void onDestroy(){self=null;if(hub!=null){hub.h.removeCallbacks(leave);hub.stop();hub.changed();}super.onDestroy();}
+ public void onDestroy(){self=null;if(hub!=null){if(hub.speaker!=null&&!hub.speaker.shown)hub.speaker.close();hub.h.removeCallbacks(leave);hub.stop();hub.changed();}super.onDestroy();}
 }

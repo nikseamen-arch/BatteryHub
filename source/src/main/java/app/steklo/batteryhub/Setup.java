@@ -65,7 +65,7 @@ public class Setup extends Activity {
    public void onStopTrackingTouch(SeekBar s){save();}
   });
   TextView hint=text(panel,"Размер меняется на рабочем столе: удерживайте виджет и потяните за край.",14,0xffafb8c5);hint.setLayoutParams(below(-1,-2,dp(12)));
-  Button done=button("Готово",this::finish);tone(done,true);panel.addView(done,below(-1,-2,dp(14)));
+  Button done=button("Готово",()->{Widget.forget(id);save();finish();});tone(done,true);panel.addView(done,below(-1,-2,dp(14)));
   setContentView(root);show(false);
  }
  private void show(boolean save){

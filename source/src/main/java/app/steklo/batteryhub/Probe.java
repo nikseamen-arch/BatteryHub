@@ -48,7 +48,7 @@ final class Probe extends BluetoothGattCallback {
    if(!alive()||pipe==null)return;
    boolean ok=aap.accept(b);if(ok)hub.log("AAP "+aap.detail);
    if(!hub.links.on(id))return;
-   hub.parts(id,aap);
+   if(aap.battery)hub.parts(id,aap);
    if(ok){target=id;success(Rules.AIRPODS,aap.level,aap.charging);}
   }),()->hub.h.post(this::air));
   pipe.start(hub,original);later(this::air,28000);
@@ -203,6 +203,8 @@ final class Probe extends BluetoothGattCallback {
  });}
  private void standard(){
   waitingJbl=false;
+  // Сигнал с чужого адреса, который не подтвердил модель, не читаем
+  if(mode==1&&!target.equals(id)&&!p4.go5){fail(jblError.isEmpty()?"Модель колонки не подтверждена, заряд не записан.":jblError);return;}
   BluetoothGattService svc=current.getService(Hub.uuid("180f"));
   BluetoothGattCharacteristic ch=svc==null?null:svc.getCharacteristic(Hub.uuid("2a19"));
   if(ch==null){
@@ -239,6 +241,7 @@ final class Probe extends BluetoothGattCallback {
   });
  }
  public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic ch,byte[] b,int s){run(g,()->{
+  if(!ch.getUuid().equals(Hub.uuid("2a19")))return;
   int v=s==0&&b.length==1?b[0]&255:255;
   if(v<=100){if(mode==0)hub.p.edit().putInt("ble"+id,1).apply();success(Rules.BLE,v);}
   else{hub.log("2A19 status="+s+" bytes="+b.length);fail("Устройство вернуло некорректный заряд.");}
