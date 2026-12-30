@@ -40,8 +40,8 @@ public class AppTest {
 
  @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void screens(){
   ActivityController<Main> c=fill();Main m=c.get();String t=all(m.page);System.out.println(t);
-  assertTrue(t.contains("Подключено 3 устройства"));assertTrue(t.contains("≈70%"));assertFalse("неподключённые свёрнуты",t.contains("Часы"));assertTrue(t.contains("Другие сопряжённые: 2"));assertFalse(t.contains(hub.name(Hub.PHONE)));
-  shot(m,"main",390,844);m.expanded=true;m.render();t=all(m.page);assertTrue(t.contains("Часы")&&t.contains("Замер 3 ч назад")&&t.contains("Заряд неизвестен"));shot(m,"others",390,844);
+  assertTrue(t.contains("Подключено 3 устройства"));assertTrue(t.contains("≈70%"));assertFalse("неподключённые свёрнуты",t.contains("Часы"));assertTrue(t.contains("Сопряжённые  ·  2"));assertFalse(t.contains(hub.name(Hub.PHONE)));
+  shot(m,"main",390,844);m.expanded=true;m.render();t=all(m.page);assertTrue(t.contains("Часы")&&t.contains("Последний замер 3 ч назад")&&t.contains("Заряд неизвестен"));shot(m,"others",390,844);
   // Одна кнопка обновления ставит в очередь всё подключённое
   View all=byText(m.page,"Обновить заряд всех устройств");assertNotNull(all);all.performClick();for(String id:new String[]{GO,MAX})assertTrue(id,m.busy(id));assertFalse("заряд приходит от Android",m.busy(SONY));assertFalse(m.busy(WATCH));if(hub.active!=null)hub.active.cancel();hub.polls.clear();
   hub.guesses.put(GO,new Hub.Guess(50,"JBL Go 5","x",false));hub.fail(MAX,"Рядом несколько AirPods Max, не могу понять, чей это заряд. Уберите вторые и повторите.",true);m.expanded=true;hub.changed();shot(m,"states",390,1100);
@@ -67,7 +67,7 @@ public class AppTest {
   Setup st=Robolectric.buildActivity(Setup.class,new Intent().putExtra("appWidgetId",one)).setup().get();assertFalse(st.isFinishing());
   View v=((ViewGroup)st.findViewById(android.R.id.content)).getChildAt(0);int w=390*3,h=844*3;v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,w,h);Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.drawColor(0xff101114);v.draw(c);save(b,"setup");
   click(v,"Список");assertTrue(Widget.list(hub,one,0));SeekBar k=find(v,SeekBar.class);k.setProgress(60);
-  hub.p.edit().putInt("walpha"+one,40).commit();assertEquals(90,Widget.alpha(hub,two));last.tab=1;last.render();assertTrue(all(last.page).contains("Список, прозрачность 60%"));shot(last,"settings",390,1200);
+  hub.p.edit().putInt("walpha"+one,40).commit();assertEquals(90,Widget.alpha(hub,two));last.tab=1;last.render();assertTrue(all(last.page).contains("прозрачность 60%"));shot(last,"settings",390,1200);
   new Widget().onDeleted(app,new int[]{one});assertFalse(hub.p.contains("walpha"+one));
   assertTrue(Robolectric.buildActivity(Setup.class,new Intent().putExtra("appWidgetId",999)).create().get().isFinishing());
  }
@@ -83,7 +83,7 @@ public class AppTest {
  @Test public void upgradeFrom112(){
   app.getSharedPreferences("hub",0).edit().putString("name"+GO,"JBL Go 5").putString("alias"+GO,"Кухня").putInt("v"+GO,50).putLong("t"+GO,now-3600000).putString("source"+GO,"JBL Go 5").putString("log"+GO,(now-3600000)+",50;").putInt("theme",1).putInt("alpha",70).putBoolean("alerts",false).commit();
   BluetoothDevice d=dev(GO,"JBL Go 5");bond(d);Main m=Robolectric.buildActivity(Main.class).setup().get();hub=m.hub;idle(5000);
-  assertEquals("Кухня",hub.name(GO));assertEquals(50,hub.value(GO));assertTrue(m.amoled());assertEquals(70,Widget.alpha(hub,7));assertTrue(all(m.page).contains("Замер 1 ч назад"));assertEquals(1,hub.past().size());
+  assertEquals("Кухня",hub.name(GO));assertEquals(50,hub.value(GO));assertTrue(m.amoled());assertEquals(70,Widget.alpha(hub,7));assertTrue(all(m.page).contains("Последний замер 1 ч назад"));assertEquals(1,hub.past().size());
  }
  @Test public void leCloseKeepsAudio(){
   BluetoothDevice d=dev(SONY,"WH");bond(d);shadowOf(d).setConnected(true);
@@ -262,6 +262,18 @@ public class AppTest {
  @Test @Config(shadows=AppTest.Gatt.class) public void controlOnlyConfirmed(){
   Remote r=control("");assertEquals(Speaker.UNKNOWN,hub.speaker.state);assertEquals(0,sets);assertNotNull(hub.guess(GO));hub.speaker.set(P4.LIGHT,0);live(1000);assertEquals(0,sets);
  }
+ /** Каждая строка настроек меняет свою настройку и показывает новое положение. */
+ @Test @Config(qualifiers="ru-w390dp-h844dp-xxhdpi") public void settingsRows(){
+  Main m=fill().get();m.tab=1;m.render();
+  String[][] rows={{"Автообновление заряда","auto","1"},{"Предупреждения о низком заряде","alerts","1"},{"Управление устройствами","remote","0"},{"Заряд телефона","showPhone","0"},{"Сопряжённые устройства","paired","1"}};
+  for(String[] r:rows)for(int k=0;k<2;k++){
+   boolean was=hub.p.getBoolean(r[1],r[2].equals("1"));press(m.page,r[0]);idle(50);assertEquals(r[0],!was,hub.p.getBoolean(r[1],was));
+   View row=find(m.page,r[0]);while(!row.isClickable())row=(View)row.getParent();assertEquals(r[0],!was,((Switch)((ViewGroup)row).getChildAt(((ViewGroup)row).getChildCount()-1)).isChecked());
+  }
+  hub.p.edit().putBoolean("monitor",true).commit();m.drawn="";m.render();assertTrue(all(m.page).contains("ждёт подключения"));press(m.page,"Фоновый мониторинг");assertFalse(hub.p.getBoolean("monitor",true));
+  boolean dark=m.amoled();press(m.page,"Тема");assertEquals(!dark,m.amoled());shot(m,"settings16",390,1010);
+ }
+ @Test @Config(qualifiers="ru-w840dp-h700dp-xhdpi") public void settingsWide(){Main m=fill().get();m.tab=1;m.render();assertTrue(m.wide());assertTrue(all(m.page).contains("Диагностика"));shot(m,"settings16_fold",840,700);}
  /** Подтверждена другая колонка, рядом слышен незнакомый адрес: ничего не отправляем. */
  @Test @Config(shadows=AppTest.Gatt.class) public void strangerIsNotControlled(){
   dev(GO,"JBL Go 5");open();hub.record(GO,88,Rules.JBL);Remote r=control("11:00:00:00:00:99");
@@ -311,7 +323,7 @@ public class AppTest {
   View s=card(m,"WH-1000XM5");assertFalse("управлять нечем",s.hasOnClickListeners());assertTrue(s.performLongClick());assertNotNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
   // У карточки с ошибкой своя кнопка, управление не открывается
   hub.fail(GO,"Колонка не ответила.",true);hub.changed();assertNotNull(find(m.page,"Повторить"));assertFalse(card(m,"JBL Go 5").hasOnClickListeners());shot(m,"error",390,844);
-  Bundle b=new Bundle();b.putInt("tab",2);Main again=Robolectric.buildActivity(Main.class).setup(b).get();assertTrue(all(again.page).contains("Отображение"));
+  Bundle b=new Bundle();b.putInt("tab",2);Main again=Robolectric.buildActivity(Main.class).setup(b).get();assertTrue(all(again.page).contains("Фоновый мониторинг"));
  }
  void feed(){Speaker q=hub.speaker;if(q==null)return;
   try{java.lang.reflect.Field f=Speaker.class.getDeclaredField("hits");f.setAccessible(true);((Map)f.get(q)).put("11:00:00:00:00:01",a.getRemoteDevice("11:00:00:00:00:01"));f=Speaker.class.getDeclaredField("gatt");f.setAccessible(true);BluetoothGatt now=(BluetoothGatt)f.get(q);

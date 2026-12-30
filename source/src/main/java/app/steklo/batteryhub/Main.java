@@ -102,7 +102,7 @@ public class Main extends Screen {
   drawn=now;
   int y=restore>=0?restore:scroll.getScrollY();restore=-1;
   page.removeAllViews();nav.removeAllViews();
-  int side=Math.max(dp(16),(getResources().getDisplayMetrics().widthPixels-dp(600))/2);
+  int side=Math.max(dp(16),(getResources().getDisplayMetrics().widthPixels-dp(tab==1&&wide()?920:600))/2);
   page.setPadding(side,dp(20),side,dp(16));
   int ground=amoled()?0xff000000:0xff101114;
   getWindow().getDecorView().setBackgroundColor(ground);getWindow().setStatusBarColor(ground);
@@ -141,11 +141,12 @@ public class Main extends Screen {
   if(others.isEmpty()||!hub.p.getBoolean("paired",true))return;
   boolean alone=hub.present().isEmpty(),open=expanded||alone;
   LinearLayout row=group(true);row.setMinimumHeight(dp(48));row.setPadding(dp(4),0,dp(8),0);page.addView(row,new LinearLayout.LayoutParams(-1,-2));gap(row,6);
-  TextView t=flex(text(row,"Другие сопряжённые: "+others.size(),15,SOFT));t.setTypeface(Typeface.create("sans-serif-medium",0));
+  TextView t=flex(text(row,"Сопряжённые  ·  "+others.size(),15,SOFT));t.setTypeface(Typeface.create("sans-serif-medium",0));
   if(!alone){ImageView arrow=icon(R.drawable.ic_chevron,SOFT,24);if(open)arrow.setRotation(180);row.addView(arrow);tap(row,()->{expanded=!expanded;render();});}
   if(!open)return;
   LinearLayout box=card(quietColor());gap(box,0);box.setPadding(dp(14),dp(4),dp(14),dp(4));
   for(String id:others)other(box,id);
+  TextView hint=text(page,"Удерживайте устройство, чтобы переименовать",13,Show.GRAY);gap(hint,10);hint.setPadding(dp(4),0,dp(4),0);
  }
  void phone(){if(hub.visible(Hub.PHONE))device(Hub.PHONE);}
  void message(String head,String body,String action,Runnable r){
@@ -192,52 +193,71 @@ public class Main extends Screen {
   int v=hub.value(id);LinearLayout l=group(true);l.setMinimumHeight(dp(56));box.addView(l,new LinearLayout.LayoutParams(-1,-2));press(l,id,false);
   l.addView(picture(id,40,true));
   LinearLayout words=flex(group(false));l.addView(words);((LinearLayout.LayoutParams)words.getLayoutParams()).setMargins(dp(12),dp(6),dp(12),dp(6));
-  name(words,id,16).setTextColor(0xffd0d6de);text(words,busy(id)?status(id):v<0?"Заряд неизвестен":"Замер "+Show.age(hub.age(id)),14,Show.GRAY);
-  title(l,hub.level(id),20).setTextColor(Show.GRAY);
+  name(words,id,16).setTextColor(0xffd0d6de);text(words,busy(id)?status(id):v<0?"Заряд неизвестен":"Последний замер "+Show.age(hub.age(id)),14,Show.GRAY);
+  title(l,hub.level(id),17).setTextColor(Show.GRAY);
  }
  void settings(){
-  LinearLayout display=card();title(display,"Отображение",18);
-  toggle(display,"Показывать заряд телефона","showPhone");
-  toggle(display,"Другие сопряжённые устройства","paired");
-  boolean on=hub.p.getBoolean("monitor",false)||Monitor.self!=null;
-  LinearLayout box=card();title(box,"Фоновое наблюдение",18);
-  gap(text(box,"Показывает заряд в шторке и предупреждает о низком. Когда ничего не подключено, уведомление исчезает и вернётся само."+(hub.visible(Hub.PHONE)?" Предупреждений о заряде телефона в это время нет.":"")+(on&&Monitor.self==null?"\n\nСейчас ждёт подключения.":""),14,SOFT),6);
-  toggle(box,"Автозапрос, примерно каждые 5 минут","auto");
-  toggle(box,"Предупреждения 20, 10 и 5%","alerts");
-  button(box,on?"Остановить мониторинг":"Включить мониторинг",!on,()->{
+  // На раскрытом экране две колонки
+  LinearLayout left=page,right=page,root=page;
+  if(wide()){LinearLayout two=group(true);two.setGravity(Gravity.TOP);page.addView(two,new LinearLayout.LayoutParams(-1,-2));left=flex(group(false));right=flex(group(false));two.addView(left);two.addView(right);((LinearLayout.LayoutParams)right.getLayoutParams()).leftMargin=dp(12);}
+  page=left;
+  boolean on=hub.p.getBoolean("monitor",false)||Monitor.self!=null,run=Monitor.self!=null;
+  LinearLayout box=card();
+  row(box,"Фоновый мониторинг",on?run?"Включён, следит за устройствами":"Включён, ждёт подключения":"Выключен",on?MINT:SOFT,on,()->{
    if(on){hub.p.edit().putBoolean("monitor",false).apply();stopService(new Intent(this,Monitor.class));hub.changed();}
    else requestPermissions(new String[]{CONNECT,SCAN,NOTIFY},2);
   });
-  LinearLayout speaker=card();title(speaker,"Управление устройствами",18);
-  gap(text(speaker,"JBL Go 5 и AirPods"+(Pipe.supported()?"":" (им нужен Android 17)")+". Приложение меняет настройки только по вашему нажатию.",14,SOFT),6);
-  toggle(speaker,"Включить управление","remote");
-  LinearLayout style=card();title(style,"Оформление",18);
-  button(style,amoled()?"Тема: AMOLED":"Тема: графит",false,()->{hub.p.edit().putInt("theme",amoled()?0:1).apply();hub.changed();});
-  LinearLayout desk=card();title(desk,"Виджеты",18);
+  gap(text(box,"Заряд в шторке и предупреждения о низком. Без подключений уведомление скрывается.",13,SOFT),2);line(box);
+  row(box,"Автообновление заряда","Примерно каждые 5 минут","auto");
+  row(box,"Предупреждения о низком заряде","20, 10 и 5%","alerts");
+  LinearLayout speaker=card();
+  row(speaker,"Управление устройствами","JBL Go 5 и AirPods"+(Pipe.supported()?"":" (им нужен Android 17)")+". Меняется только по вашему нажатию.","remote");
+  LinearLayout display=card();
+  row(display,"Заряд телефона","Показывать среди устройств","showPhone");
+  row(display,"Сопряжённые устройства","Показывать неподключённые","paired");
+  next(display,"Тема",amoled()?"AMOLED":"Графит",()->{hub.p.edit().putInt("theme",amoled()?0:1).apply();hub.changed();});
+  page=right;
+  LinearLayout desk=card();title(desk,"Виджеты",17);
   Map<Integer,String> placed=widgets();
-  gap(text(desk,placed.isEmpty()?"Добавьте виджет на рабочий стол, и здесь появятся его вид и прозрачность.":"Размер меняется на рабочем столе: удерживайте виджет и потяните за край.",14,SOFT),6);
-  placed.forEach((id,label)->button(desk,label,false,()->startActivity(new Intent(this,Setup.class).putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,id))));
-  LinearLayout report=card();title(report,"Диагностика",18);
-  gap(text(report,"В отчёте нет имён, адресов и серийных номеров.",14,SOFT),6);
-  button(report,"Сохранить отчёт TXT",false,this::export);
-  button(report,"Очистить журнал",false,()->new AlertDialog.Builder(this).setTitle("Очистить журнал?").setMessage("Замеры останутся.").setPositiveButton("Очистить",(d,w)->{
+  placed.forEach((id,label)->next(desk,label.startsWith("Список")?"Список":"Дуги",label.substring(label.indexOf(' ')+1),()->startActivity(new Intent(this,Setup.class).putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,id))));
+  gap(text(desk,(placed.isEmpty()?"Рабочий стол: добавьте виджет, и здесь появятся его вид и прозрачность.":"Размер: удерживайте виджет на рабочем столе и потяните за край.")+"\n\nЭкран блокировки: удерживайте его и нажмите на место под часами.",13,SOFT),4);
+  LinearLayout report=card();title(report,"Диагностика",17);
+  gap(text(report,"В отчёте нет имён, адресов и серийных номеров.",13,SOFT),4);
+  next(report,"Сохранить отчёт TXT","",this::export);
+  next(report,"Очистить журнал","",()->new AlertDialog.Builder(this).setTitle("Очистить журнал?").setMessage("Замеры останутся.").setPositiveButton("Очистить",(d,w)->{
    hub.p.edit().remove("report").apply();hub.log("=== Battery Hub "+Hub.VERSION+", журнал очищен ===");Toast.makeText(this,"Журнал очищен",Toast.LENGTH_SHORT).show();
   }).setNegativeButton("Отмена",null).show());
-  TextView t=text(page,"Чтобы переименовать устройство, удерживайте его на экране.\nBattery Hub "+Hub.VERSION,14,SOFT);gap(t,14);t.setPadding(dp(4),0,dp(4),0);
+  page=root;
+  TextView t=text(page,"Battery Hub "+Hub.VERSION,13,Show.GRAY);gap(t,14);t.setPadding(dp(4),0,dp(4),0);
+ }
+ boolean wide(){return getResources().getConfiguration().screenWidthDp>=700;}
+ void line(LinearLayout l){View v=new View(this);v.setBackgroundColor(0xff2c313a);l.addView(v,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1))));gap(v,10);((LinearLayout.LayoutParams)v.getLayoutParams()).bottomMargin=dp(4);}
+ private LinearLayout words(LinearLayout parent,String name,String note,int color){
+  LinearLayout r=group(true);r.setMinimumHeight(dp(56));parent.addView(r,new LinearLayout.LayoutParams(-1,-2));
+  LinearLayout w=flex(group(false));r.addView(w);((LinearLayout.LayoutParams)w.getLayoutParams()).setMargins(0,dp(6),dp(12),dp(6));title(w,name,16);
+  if(!note.isEmpty())gap(text(w,note,13,color),1);return r;
+ }
+ /** Строка с переключателем: нажимается целиком. */
+ void row(LinearLayout parent,String name,String note,int color,boolean on,Runnable r){
+  LinearLayout l=words(parent,name,note,color);Switch s=new Switch(this);s.setChecked(on);s.setClickable(false);s.setContentDescription(name);l.addView(s);tap(l,r);
+ }
+ void row(LinearLayout parent,String name,String note,String key){
+  boolean on=hub.p.getBoolean(key,!key.equals("showPhone")&&!key.equals("remote"));
+  row(parent,name,note,SOFT,on,()->{
+   hub.p.edit().putBoolean(key,!on).apply();
+   if(key.equals("showPhone")){if(!on)hub.phone();else getSystemService(NotificationManager.class).cancel(Hub.PHONE,2);}
+   if(key.equals("auto"))hub.sync();
+   drawn="";hub.changed();render();
+  });
+ }
+ /** Строка со стрелкой. */
+ void next(LinearLayout parent,String name,String value,Runnable r){
+  LinearLayout l=words(parent,name,"",SOFT);if(!value.isEmpty())text(l,value,15,SOFT);
+  ImageView go=icon(R.drawable.ic_chevron,SOFT,22);go.setRotation(-90);l.addView(go);((LinearLayout.LayoutParams)go.getLayoutParams()).leftMargin=dp(4);tap(l,r);
  }
  Map<Integer,String> widgets(){
   Map<Integer,String> m=new LinkedHashMap<>();
   Widget.placed(this).forEach((id,k)->m.put(id,(Widget.list(hub,id,k)?"Список":"Дуги")+", прозрачность "+(100-Widget.alpha(hub,id))+"%"));
   return m;
- }
- void toggle(LinearLayout l,String name,String key){
-  Switch s=new Switch(this);s.setText(name);s.setTextSize(16);s.setTextColor(INK);s.setMinHeight(dp(52));
-  s.setChecked(hub.p.getBoolean(key,!key.equals("showPhone")&&!key.equals("remote")));
-  s.setOnCheckedChangeListener((b,on)->{
-   hub.p.edit().putBoolean(key,on).apply();
-   if(key.equals("showPhone")){if(on)hub.phone();else getSystemService(NotificationManager.class).cancel(Hub.PHONE,2);}
-   if(key.equals("auto"))hub.sync();else hub.changed();
-  });
-  l.addView(s,new LinearLayout.LayoutParams(-1,-2));
  }
 }

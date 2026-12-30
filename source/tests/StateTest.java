@@ -104,7 +104,7 @@ class StateTest {
   long m=60000;
   eq("только что",Show.age(0));eq("2 мин назад",Show.age(2*m+5));eq("3 ч назад",Show.age(200*m));eq("2 дн. назад",Show.age(2*1440*m));
   eq("—",Show.level(-1,true));eq("≈70%",Show.level(70,true));eq("0%",Show.level(0,false));
-  eq("Подключено 1 устройство",Show.connected(1));eq("Подключено 3 устройства",Show.connected(3));eq("Подключено 11 устройств",Show.connected(11));eq("Подключено 22 устройства",Show.connected(22));eq("Ничего не подключено",Show.connected(0));
+  eq("Подключено 1 устройство",Show.connected(1));eq("Подключено 3 устройства",Show.connected(3));eq("Подключено 11 устройств",Show.connected(11));eq("Подключено 22 устройства",Show.connected(22));eq("Нет подключённых устройств",Show.connected(0));
   eq(true,Show.stale(Links.OFF,0,true,true));eq(false,Show.stale(Links.ON,9*m,true,true));eq(true,Show.stale(Links.ON,10*m,true,true));
   eq(false,Show.stale(Links.ON,90*m,false,true));eq(true,Show.stale(Links.ON,90*m,false,false));eq(true,Show.stale(Links.MAYBE,10*m,false,true));
   eq("Отключено, замер 12 мин назад",Show.note(Links.OFF,50,12*m,false,true,false));eq("Замер 5 мин назад, точность 10%",Show.note(Links.ON,70,5*m,true,false,false));
