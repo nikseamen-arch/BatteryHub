@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="10" android:versionName="1.5.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="11" android:versionName="1.5.2">
 <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
 <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="34"/>
 <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
@@ -6,7 +6,7 @@
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
 <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
-<application android:theme="@style/Hub" android:allowBackup="false" android:label="Battery Hub" android:icon="@drawable/logo">
+<application android:theme="@style/Hub" android:allowBackup="false" android:label="Battery Hub" android:icon="@mipmap/ic_launcher">
 <activity android:name=".Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 <activity android:name=".Setup" android:exported="true" android:label="Настройка виджета" android:excludeFromRecents="true" android:taskAffinity=""><intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/></intent-filter></activity>
 <activity android:name=".Remote" android:exported="false" android:label="Управление"/>

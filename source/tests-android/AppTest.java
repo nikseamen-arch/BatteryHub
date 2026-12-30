@@ -449,4 +449,16 @@ public class AppTest {
   hub.links.clear();power(70,false);hub.changed();assertTrue(all(shadowOf(w).getViewFor(id)).contains("70%"));assertEquals(1,shadowOf(al).getScheduledAlarms().size());
   power(69,false);new Lock.Tick().onReceive(app,new Intent());idle(200);assertTrue(all(shadowOf(w).getViewFor(id)).contains("69%"));assertEquals(1,shadowOf(al).getScheduledAlarms().size());
  }
+ /** Иконка из слоёв: форму задаёт телефон, рисунок не выходит за безопасный круг 66 из 108. */
+ @Test public void launcherIcon(){
+  android.graphics.drawable.Drawable d=app.getDrawable(app.getApplicationInfo().icon);
+  assertTrue(d.getClass().getName(),d instanceof android.graphics.drawable.AdaptiveIconDrawable);
+  android.graphics.drawable.AdaptiveIconDrawable a=(android.graphics.drawable.AdaptiveIconDrawable)d;assertNotNull(a.getMonochrome());
+  for(android.graphics.drawable.Drawable layer:new android.graphics.drawable.Drawable[]{a.getForeground(),a.getMonochrome()}){
+   Bitmap b=Bitmap.createBitmap(432,432,Bitmap.Config.ARGB_8888);layer.setBounds(0,0,432,432);layer.draw(new Canvas(b));int drawn=0;
+   for(int y=0;y<432;y++)for(int x=0;x<432;x++)if((b.getPixel(x,y)>>>24)>8){drawn++;assertTrue(x+","+y,Math.hypot(x-215.5,y-215.5)<=132);}
+   assertTrue(drawn>5000);
+  }
+  a.setBounds(0,0,432,432);Bitmap b=Bitmap.createBitmap(432,432,Bitmap.Config.ARGB_8888);a.draw(new Canvas(b));save(b,"icon");
+ }
 }
