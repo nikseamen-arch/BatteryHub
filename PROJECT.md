@@ -87,3 +87,6 @@ Hub.system вызывает скрытые методы BluetoothDevice.isConnec
 ## Доказательства
 Go 5: 1.1.1 трижды получила 50 в поле 13, поле 4 подтвердило модель, владелец сверил 50% в JBL One. 1.1.3 прочитала 55–70% во время зарядки, шаг показаний 5%. Старший бит поля 13 — признак зарядки: с кабелем 1, через минуту после отключения 0 при тех же 70%. Признак зарядки AirPods Max пока только пишется в отчёт (Apple battery, status). AirPods Max на устройстве не подтверждены. Тестовые пакеты синтетические.
 Ориентиры: github.com/ffrafat/JBLControl (лицензия в JBLControl-LICENSE.txt), github.com/ahizechi/Battery, github.com/Omega-Destroyer/PairFree.
+
+## Выпуск
+`.github/workflows/build.yml`: при отправке в main GitHub проверяет код, подписывает APK, сверяет сертификат и публикует новую версию. Секреты KEYSTORE_BASE64 (файл BatteryHub.p12 в base64) и KEYSTORE_PASSWORD; без них идут только проверки.
